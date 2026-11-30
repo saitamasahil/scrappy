@@ -12,7 +12,7 @@ set -euo pipefail
 # - Copy only needed Qt/OpenSSL/ICU libs into bin/libs.aarch64/ if required
 # - Do not copy generic system libs
 
-VERSION="${1:-3.21.1}"
+VERSION="${1:-3.21.2}"
 
 # Project root is the parent of this script directory
 SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"

@@ -4,7 +4,7 @@ ENV DEBIAN_FRONTEND=noninteractive
 ENV BUNDLE_QRC=1
 
 # Skyscraper version to build
-ARG VERSION=3.21.1
+ARG VERSION=3.21.2
 
 # Toolchain and runtime deps (Qt6, OpenSSL 3.0, etc.)
 RUN apt-get update && \
@@ -38,7 +38,8 @@ RUN mkdir -p /skysource
 RUN wget -q -O /skysource/update_skyscraper.sh https://raw.githubusercontent.com/Gemba/skyscraper/master/update_skyscraper.sh && \
   chmod +x /skysource/update_skyscraper.sh && \
   sed -i "s|LATEST=.*|LATEST=\"${VERSION}\"|" /skysource/update_skyscraper.sh && \
-  sed -i 's/sudo \+//g' /skysource/update_skyscraper.sh
+  sed -i 's/sudo \+//g' /skysource/update_skyscraper.sh && \
+  sed -i 's/--overwrite/--overwrite --exclude=update_skyscraper.sh/g' /skysource/update_skyscraper.sh
 
 # Packaging script
 COPY package_skyscraper.sh /skysource/package_skyscraper.sh
