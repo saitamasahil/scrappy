@@ -883,7 +883,7 @@ local function process_fetched_game()
             state.log = {}
 
             if copied > 0 then
-                dispatch_info("Manual Downloaded", string.format("Game manual saved for %s.\n Use KOReader via PortMaster to read it.", state.current_game))
+                dispatch_info("Manual Downloaded", string.format("Game manual saved for %s.\nUse the built-in book reader Chutney. Select core from Media > Book Reader > Chutney.", state.current_game))
             elseif skipped > 0 then
                 dispatch_info("Manual Exists", string.format("Manual already exists for %s.", state.current_game))
             else

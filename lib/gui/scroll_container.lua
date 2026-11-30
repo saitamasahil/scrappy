@@ -44,23 +44,48 @@ return function(props)
         return false
       end
 
-      if not isDescendantOf(focusedChild, self) then return end
+      if not isDescendantOf(focusedChild, self) then
+        -- Reset scroll to top when focus moves directly above this container
+        if focusedChild.x < self.x + self.width
+          and focusedChild.x + focusedChild.width > self.x
+          and focusedChild.y + focusedChild.height <= self.y
+        then
+          self:scrollTo(0)
+        end
+        return
+      end
 
-      -- Determine the relative position of the focused child within the container
-      local childY = focusedChild.y - self.y - self.targetScrollY -- Calculate relative to where the screen WILL be
-      -- Dynamic margin so section headers above the focused control are fully visible
+      local firstFocusable, lastFocusable
+      local function findEdgeFocusables(node)
+        for _, child in ipairs(node.children or {}) do
+          if child.visible ~= false then
+            if child.focusable and not child.disabled then
+              if not firstFocusable then firstFocusable = child end
+              lastFocusable = child
+            end
+            findEdgeFocusables(child)
+          end
+        end
+      end
+      findEdgeFocusables(self)
+
+      local relY = focusedChild.y - self.y
+      local childY = relY - self.targetScrollY
       local margin = math.max(24, math.min(80, math.floor(height * 0.12)))
-      
-      if childY < margin then
-        -- Scroll up slightly more to reveal the header above the focused control
-        self:scrollTo(self.scrollY + childY - margin)
+      local maxScroll = math.max(0, self:getContentHeight() - height)
+
+      if focusedChild == firstFocusable then
+        self:scrollTo(math.max(0, relY + focusedChild.height - height))
+      elseif focusedChild == lastFocusable and focusedChild.height <= height and relY >= maxScroll then
+        self:scrollTo(maxScroll)
+      elseif childY < margin then
+        -- Scroll up slightly more to reveal any header above the focused control
+        self:scrollTo(relY - margin)
       elseif childY + focusedChild.height > height - margin then
         if focusedChild.height <= height - 2 * margin then
-          -- Scroll down and keep a bottom margin
-          self:scrollTo(self.scrollY + childY + focusedChild.height - height + margin)
+          self:scrollTo(relY + focusedChild.height - height + margin)
         else
-          -- Element is taller than viewable area. Prioritize the top of the element.
-          self:scrollTo(self.scrollY + childY - margin)
+          self:scrollTo(relY - margin)
         end
       end
     end,

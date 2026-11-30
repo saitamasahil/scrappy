@@ -459,6 +459,7 @@ local function update_output_types()
             output_item.visible = true
             output_item.focusable = is_available
             output_item.disabled = not is_available
+            output_item.dimmed = not is_available
             output_item.icon = nil
         end
     end

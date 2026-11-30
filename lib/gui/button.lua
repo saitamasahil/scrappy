@@ -36,7 +36,7 @@ return function(props)
     width = width,
     height = height,
     font = font,
-    focusable = props.focusable or true,
+    focusable = props.focusable ~= false,
     -- styles
     -- Apply style overrides
     backgroundColor = props.backgroundColor,
@@ -48,14 +48,14 @@ return function(props)
     bottomPadding = (props.bottomPadding or 4) * (_G.scale or 1),
     -- logic
     onClick = function(self)
-      if self.disabled then return end
+      if not self.focusable or self.disabled then return end
       self.ripple_r = 0
       self.ripple_a = 0.25
       if props.onClick then props.onClick() end
     end,
     disabled = props.disabled or false,
     onKeyPress = function(self, key)
-      if key == "return" and self.focused then
+      if key == "return" and self.focused and self.focusable and not self.disabled then
         self:onClick()
       end
     end,

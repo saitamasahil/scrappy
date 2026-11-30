@@ -460,7 +460,6 @@ local function open_accent_settings()
         text = "Presets",
         width = item_width,
         focusable = false,
-        disabled = true,
         icon = "presets"
     }
 
@@ -1543,7 +1542,6 @@ local function open_platform_editor(is_refresh)
         text = "Current Platform Mappings",
         width = item_width,
         focusable = false,
-        disabled = true,
         icon = "plugin"
     }
 
@@ -2358,13 +2356,11 @@ open_grid_size_settings = function()
         text = "Set maximum grid thumbnail boundaries.",
         width = item_width,
         focusable = false,
-        disabled = true,
         icon = "info"
     } + listitem {
         text = "Use 'Dynamic' for hardware auto-scaling.",
         width = item_width,
-        focusable = false,
-        disabled = true
+        focusable = false
     }
 
     local presets = {"Dynamic", "120", "140", "204"}

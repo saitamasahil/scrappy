@@ -39,8 +39,9 @@ return function(props)
     y = props.y or 0,
     width = props.width or 0,
     height = height,
-    focusable = props.focusable or true,
+    focusable = props.focusable ~= false,
     disabled = props.disabled or false,
+    dimmed = props.dimmed or false,
     active = props.active or false,
     icon = props.icon or nil,
     -- Apply color overrides
@@ -53,14 +54,14 @@ return function(props)
     -- Events
     onFocus = props.onFocus,
     onClick = function(self)
-      if self.disabled then return end
+      if not self.focusable or self.disabled then return end
       self.ripple_r = 0
       self.ripple_a = 0.25
       if props.onClick then props.onClick() end
     end,
     -- Key press handling for toggling checkbox with Enter/Return key
     onKeyPress = function(self, key)
-      if key == "return" and self.focused and not self.disabled then
+      if key == "return" and self.focused and self.focusable and not self.disabled then
         if self.onClick then self:onClick() end
       end
     end,
@@ -166,7 +167,7 @@ return function(props)
       local backgroundColor = self.backgroundColor or theme:read_color("listitem", "ITEM_BACKGROUND", "#000000")
       local focusColor = self.focusColor or theme:read_color("listitem", "ITEM_FOCUS", "#2d3436")
       local textColor = self.textColor or theme:read_color("listitem", "ITEM_TEXT", "#dfe6e9")
-      if self.disabled then
+      if self.dimmed then
         textColor = { textColor[1], textColor[2], textColor[3], 0.35 }
       end
       

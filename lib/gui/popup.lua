@@ -103,7 +103,6 @@ local function popup(props)
         love.graphics.setScissor()
         love.graphics.pop()
       else
-        local _, wrappedtext = self._font:getWrap(self.content, content_width - (20 * (_G.scale or 1)))
         love.graphics.push()
         love.graphics.translate(center_width, center_height)
         local boxColor = configs.theme:read_color("popup", "POPUP_BOX", "#2d3436")
@@ -111,7 +110,7 @@ local function popup(props)
         love.graphics.rectangle("fill", 0, 0, content_width, content_height)
         local textColor = configs.theme:read_color("label", "LABEL_TEXT", "#dfe6e9")
         love.graphics.setColor(textColor)
-        love.graphics.printf(wrappedtext, 10 * (_G.scale or 1), 5 * (_G.scale or 1), content_width - (20 * (_G.scale or 1)), "left")
+        love.graphics.printf(self.content, 10 * (_G.scale or 1), 5 * (_G.scale or 1), content_width - (20 * (_G.scale or 1)), "left")
         love.graphics.pop()
       end
 
