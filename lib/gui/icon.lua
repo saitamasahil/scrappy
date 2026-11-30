@@ -62,6 +62,7 @@ local icon_paths = {
   view         = "assets/icons/view.png",
   plugin       = "assets/icons/plugin.png",
   faq          = "assets/icons/faq.png",
+  manual       = "assets/icons/manual.png",
   video        = "assets/icons/video.png",
   video_source = "assets/icons/video_source.png",
 }

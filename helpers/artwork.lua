@@ -292,6 +292,33 @@ function artwork.copy_artwork_type(platform, game, media_path, copy_path, output
     end
 end
 
+function artwork.is_videos_enabled()
+    local videos_cfg = skyscraper_config:read("main", "videos") or "false"
+    return utils.strip_quotes(videos_cfg) == "true"
+end
+
+function artwork.is_manuals_enabled()
+    local manuals_cfg = skyscraper_config:read("main", "manuals") or "false"
+    return utils.strip_quotes(manuals_cfg) == "true"
+end
+
+function artwork.is_catalogue_media_present(base, folder, game_title, ext)
+    local fp = string.format("%s/%s/%s.%s", base, folder, game_title, ext)
+    if nativefs.getInfo(fp) ~= nil then
+        return true
+    end
+
+    local sanitized_title = game_title:gsub(":", "_")
+    if sanitized_title ~= game_title then
+        local fp_sanitized = string.format("%s/%s/%s.%s", base, folder, sanitized_title, ext)
+        if nativefs.getInfo(fp_sanitized) ~= nil then
+            return true
+        end
+    end
+
+    return false
+end
+
 function artwork.get_video_target()
     local raw = user_config:read("main", "videoTarget")
     local target = raw and utils.strip_quotes(raw):lower() or "preview"
@@ -301,21 +328,11 @@ function artwork.get_video_target()
     return target
 end
 
-function artwork.copy_video_from_cache(platform, game, copy_path)
-    local cache_folder = skyscraper_config:read("main", "cacheFolder")
-    if not cache_folder or cache_folder == "\"\"" then return false end
-    cache_folder = utils.strip_quotes(cache_folder)
-
-    local pea_key = normalize_platform(platform)
-    local videos_cache_dir = string.format("%s/%s/videos", cache_folder, pea_key)
-    if not nativefs.getInfo(videos_cache_dir) then return false end
-
-    -- Parse quickid.xml to map game title to cache ID
+local function find_cache_id(cache_folder, pea_key, game)
     local quickid_path = string.format("%s/%s/quickid.xml", cache_folder, pea_key)
     local quickid = nativefs.read(quickid_path)
-    if not quickid then return false end
+    if not quickid then return nil end
 
-    local cache_id = nil
     for _, line in ipairs(utils.split(quickid, "\n")) do
         if line:find("<quickid%s") then
             local filepath = line:match('filepath="([^"]+)"')
@@ -325,86 +342,21 @@ function artwork.copy_video_from_cache(platform, game, copy_path)
                 if filename and id then
                     local decoded_name = xml_decode(filename)
                     local base_name = decoded_name:match("^(.+)%.[^.]+$") or decoded_name
-                    -- Match requested game ignoring case and subfolders
                     local fp_lower = filepath:lower()
                     local match_str = "/" .. game:lower()
                     local fp_no_ext = fp_lower:gsub("%.%w+$", "")
                     if fp_no_ext:find(match_str, 1, true) or base_name:lower() == game:lower() then
-                        cache_id = id
-                        break
+                        return id
                     end
                 end
             end
         end
     end
 
-    if not cache_id then 
-        log.write(string.format("Video cache ID not found in quickid.xml for game: %s", game))
-        return false 
-    end
-
-    -- Search scraper source directories under videos cache directory for this cache ID
-    local source_dirs = nativefs.getDirectoryItems(videos_cache_dir)
-    if not source_dirs then return false end
-
-    local found_path = nil
-    for _, source_dir in ipairs(source_dirs) do
-        local source_path = string.format("%s/%s", videos_cache_dir, source_dir)
-        local source_info = nativefs.getInfo(source_path)
-        if source_info and source_info.type == "directory" then
-            -- In cache, videos might be saved with or without extension
-            local test_path_no_ext = string.format("%s/%s", source_path, cache_id)
-            if nativefs.getInfo(test_path_no_ext) then
-                found_path = test_path_no_ext
-            else
-                -- Try common video extensions
-                local exts = {"mp4", "avi", "mkv", "webm"}
-                for _, ext in ipairs(exts) do
-                    local test_path = string.format("%s/%s.%s", source_path, cache_id, ext)
-                    if nativefs.getInfo(test_path) then
-                        found_path = test_path
-                        break
-                    end
-                end
-            end
-            if found_path then break end
-        end
-    end
-
-    if not found_path then 
-        log.write(string.format("Video cache file not found for cache ID: %s", cache_id))
-        return false 
-    end
-
-    local target_folder = artwork.get_video_target()
-    local dest_dir = string.format("%s/%s", copy_path, target_folder)
-    if not nativefs.getInfo(dest_dir) then
-        nativefs.createDirectory(dest_dir)
-    end
-
-    local dest_file = string.format("%s/%s/%s.mp4", copy_path, target_folder, game)
-    -- Ensure parent subdirectories exist for games in subfolders
-    local parent_dir = dest_file:match("(.+)/[^/]+$")
-    if parent_dir and not nativefs.getInfo(parent_dir) then
-        nativefs.createDirectory(parent_dir)
-    end
-    local video_bytes = nativefs.read(found_path)
-    if not video_bytes then
-        log.write(string.format("Failed to read video file from cache: %s", found_path))
-        return false
-    end
-
-    local success, err = nativefs.write(dest_file, video_bytes)
-    if err then
-        log.write(string.format("Failed to write video to %s: %s", dest_file, err))
-        return false
-    else
-        log.write(string.format("Successfully copied video preview from cache to %s", dest_file))
-        return true
-    end
+    return nil
 end
 
-local function find_cached_resource_file(cache_folder, pea_key, res_type, cache_id)
+local function find_cached_resource_file(cache_folder, pea_key, res_type, cache_id, exts)
     local res_dir = string.format("%s/%s/%s", cache_folder, pea_key, res_type)
     if not nativefs.getInfo(res_dir) then return nil end
     local source_dirs = nativefs.getDirectoryItems(res_dir)
@@ -417,8 +369,8 @@ local function find_cached_resource_file(cache_folder, pea_key, res_type, cache_
             if nativefs.getInfo(test_path_no_ext) then
                 return test_path_no_ext
             end
-            local exts = {"png", "jpg", "jpeg", "webp"}
-            for _, ext in ipairs(exts) do
+            local search_exts = exts or {"png", "jpg", "jpeg", "webp"}
+            for _, ext in ipairs(search_exts) do
                 local test_path = string.format("%s/%s.%s", source_path, cache_id, ext)
                 if nativefs.getInfo(test_path) then
                     return test_path
@@ -427,6 +379,80 @@ local function find_cached_resource_file(cache_folder, pea_key, res_type, cache_
         end
     end
     return nil
+end
+
+local function copy_cached_media_to_catalogue(platform, game, copy_path, res_type, target_folder, dest_ext, source_exts, label_name)
+    local cache_folder = skyscraper_config:read("main", "cacheFolder")
+    if not cache_folder or cache_folder == "\"\"" then return false end
+    cache_folder = utils.strip_quotes(cache_folder)
+
+    local pea_key = normalize_platform(platform)
+    local cache_dir = string.format("%s/%s/%s", cache_folder, pea_key, res_type)
+    if not nativefs.getInfo(cache_dir) then return false end
+
+    local cache_id = find_cache_id(cache_folder, pea_key, game)
+    if not cache_id then
+        log.write(string.format("%s cache ID not found in quickid.xml for game: %s", label_name, game))
+        return false
+    end
+
+    local found_path = find_cached_resource_file(cache_folder, pea_key, res_type, cache_id, source_exts)
+    if not found_path then
+        log.write(string.format("%s cache file not found for cache ID: %s", label_name, cache_id))
+        return false
+    end
+
+    local dest_dir = string.format("%s/%s", copy_path, target_folder)
+    if not nativefs.getInfo(dest_dir) then
+        nativefs.createDirectory(dest_dir)
+    end
+
+    local dest_file = string.format("%s/%s/%s.%s", copy_path, target_folder, game, dest_ext)
+    local parent_dir = dest_file:match("(.+)/[^/]+$")
+    if parent_dir and not nativefs.getInfo(parent_dir) then
+        nativefs.createDirectory(parent_dir)
+    end
+
+    local media_bytes = nativefs.read(found_path)
+    if not media_bytes then
+        log.write(string.format("Failed to read %s file from cache: %s", label_name:lower(), found_path))
+        return false
+    end
+
+    local _, err = nativefs.write(dest_file, media_bytes)
+    if err then
+        log.write(string.format("Failed to write %s to %s: %s", label_name:lower(), dest_file, err))
+        return false
+    end
+
+    log.write(string.format("Successfully copied %s from cache to %s", label_name:lower(), dest_file))
+    return true
+end
+
+function artwork.copy_video_from_cache(platform, game, copy_path)
+    return copy_cached_media_to_catalogue(
+        platform,
+        game,
+        copy_path,
+        "videos",
+        artwork.get_video_target(),
+        "mp4",
+        {"mp4", "avi", "mkv", "webm"},
+        "Video"
+    )
+end
+
+function artwork.copy_manual_from_cache(platform, game, copy_path)
+    return copy_cached_media_to_catalogue(
+        platform,
+        game,
+        copy_path,
+        "manuals",
+        "manual",
+        "pdf",
+        {"pdf"},
+        "Manual"
+    )
 end
 
 function artwork.copy_grid_from_cache(platform, game, copy_path)
@@ -664,10 +690,13 @@ function artwork.copy_to_catalogue(platform, game)
     if not nativefs.getInfo(copy_path) then
         nativefs.createDirectory(copy_path)
     end
-    local videos_cfg = skyscraper_config:read("main", "videos") or "false"
-    local videos_enabled = (utils.strip_quotes(videos_cfg) == "true")
+    local videos_enabled = artwork.is_videos_enabled()
+    local manuals_enabled = artwork.is_manuals_enabled()
 
     local ensure_dirs = {"box", "preview", "splash", "text", "grid"}
+    if manuals_enabled then
+        table.insert(ensure_dirs, "manual")
+    end
     for _, d in ipairs(ensure_dirs) do
         local p = string.format("%s/%s", copy_path, d)
         if not nativefs.getInfo(p) then
@@ -684,6 +713,11 @@ function artwork.copy_to_catalogue(platform, game)
 
     -- Extract Grid image from Raw Cache Covers
     artwork.copy_grid_from_cache(platform, game, copy_path)
+
+    -- Copy manual if enabled
+    if manuals_enabled then
+        artwork.copy_manual_from_cache(platform, game, copy_path)
+    end
 
     -- Copy video preview if enabled
     if videos_enabled then
@@ -816,7 +850,7 @@ function artwork.process_cached_data()
     log.write("Finished processing cached data")
 end
 
-function artwork.get_fetch_requirements(cached_res, videos_enabled, offline_mode)
+function artwork.get_fetch_requirements(cached_res, videos_enabled, manuals_enabled, offline_mode)
     if offline_mode then
         return false, false
     end
@@ -825,122 +859,10 @@ function artwork.get_fetch_requirements(cached_res, videos_enabled, offline_mode
     end
     -- quickid.xml can contain IDs with no usable resources in db.xml
     -- Skyscraper needs a cached title to generate a game
-    if not cached_res.title or (videos_enabled and not cached_res.video) then
+    if not cached_res.title or (videos_enabled and not cached_res.video) or (manuals_enabled and not cached_res.manual) then
         return true, true
     end
     return false, false
-end
-
--- Extract manual PDFs from cache and copy them to Game Manuals folder
--- Skyscraper stores manuals in cache/<platform>/manuals/<source>/<cache_id>.pdf
--- platform: Skyscraper platform id like nds
--- Returns: number of manuals copied, number skipped
-function artwork.extract_manuals(platform, target_rom_name)
-    local copied = 0
-    local skipped = 0
-
-    -- Get cache folder from Skyscraper config
-    local cache_folder = skyscraper_config:read("main", "cacheFolder")
-    if not cache_folder or cache_folder == "\"\"" then
-        return copied, skipped
-    end
-    cache_folder = utils.strip_quotes(cache_folder)
-
-    -- Build destination: /mnt/union/ROMS/Game Manuals/
-    local rom_base, _ = config.user_config:get_paths()
-    local dest_folder = string.format("%s/Game Manuals", rom_base)
-    nativefs.createDirectory(dest_folder)
-
-    -- Check if manuals subfolder exists in cache
-    local manuals_cache_dir = string.format("%s/%s/manuals", cache_folder, platform)
-    local manuals_dir_info = nativefs.getInfo(manuals_cache_dir)
-    if not manuals_dir_info then
-        return copied, skipped
-    end
-
-    -- Collect manual files from source subdirectories
-    local all_manual_files = {}
-    local source_dirs = nativefs.getDirectoryItems(manuals_cache_dir)
-    if not source_dirs then
-        return copied, skipped
-    end
-
-    for _, source_dir in ipairs(source_dirs) do
-        local source_path = string.format("%s/%s", manuals_cache_dir, source_dir)
-        local source_info = nativefs.getInfo(source_path)
-        if source_info and source_info.type == "directory" then
-            local files = nativefs.getDirectoryItems(source_path)
-            if files then
-                for _, f in ipairs(files) do
-                    table.insert(all_manual_files, {
-                        path = string.format("%s/%s", source_path, f),
-                        filename = f
-                    })
-                end
-            end
-        end
-    end
-
-    if #all_manual_files == 0 then
-        return copied, skipped
-    end
-
-    -- Parse quickid.xml: map cache IDs -> ROM filenames
-    local quickid_path = string.format("%s/%s/quickid.xml", cache_folder, platform)
-    local quickid = nativefs.read(quickid_path)
-    if not quickid then
-        log.write(string.format("Missing quickid.xml for %s, cannot map manuals to ROMs", platform))
-        return copied, skipped
-    end
-
-    local id_to_rom = {}
-    for _, line in ipairs(utils.split(quickid, "\n")) do
-        if line:find("<quickid%s") then
-            local filepath = line:match('filepath="([^"]+)"')
-            if filepath then
-                local filename = filepath:match("([^/]+)$")
-                local id = line:match('id="([^"]+)"')
-                if filename and id then
-                    id_to_rom[id] = xml_decode(filename) -- Decode filename here
-                end
-            end
-        end
-    end
-
-    -- For each manual file in cache, match its ID to a ROM and copy
-    for _, manual in ipairs(all_manual_files) do
-        local cache_id = manual.filename:match("^(.+)%.[^.]+$") or manual.filename
-        local rom_filename = id_to_rom[cache_id]
-
-        if rom_filename then
-            local rom_name = utils.get_filename(rom_filename)
-
-            if not target_rom_name or rom_name == target_rom_name then
-                local dest_path = string.format("%s/%s.pdf", dest_folder, rom_name)
-
-                local exists = nativefs.getInfo(dest_path)
-                if exists then
-                    skipped = skipped + 1
-                else
-                    local content = nativefs.read(manual.path)
-                    if content then
-                        local ok, err = nativefs.write(dest_path, content)
-                        if ok then
-                            copied = copied + 1
-                            log.write(string.format("Copied manual to %s", dest_path))
-                        else
-                            log.write(string.format("Failed to write manual to %s: %s", dest_path, err or "unknown"))
-                        end
-                    else
-                        log.write(string.format("Failed to read manual cache file: %s", manual.path))
-                    end
-                end
-            end
-        end
-    end
-
-    log.write(string.format("Manual extraction for %s: %d copied, %d skipped", platform, copied, skipped))
-    return copied, skipped
 end
 
 return artwork

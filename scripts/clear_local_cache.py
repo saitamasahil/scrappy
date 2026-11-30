@@ -10,7 +10,7 @@ import xml.etree.ElementTree as ET
 from pathlib import Path
 
 
-MEDIA_TYPES = ("covers", "screenshots", "wheels", "marquees", "videos", "textures")
+MEDIA_TYPES = ("covers", "screenshots", "wheels", "marquees", "videos", "manuals", "textures")
 
 
 def get_gid_from_quickid(quickid_path: Path, rom: str):

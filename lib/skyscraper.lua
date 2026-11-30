@@ -457,16 +457,33 @@ function skyscraper.custom_update_artwork(platform, cache, input, artwork)
     skyscraper.run(command)
 end
 
+local function append_flag(flags, flag)
+    for _, existing in ipairs(flags) do
+        if existing == flag then
+            return
+        end
+    end
+    table.insert(flags, flag)
+end
+
+local function append_enabled_media_flags(flags)
+    local manuals_cfg = skyscraper_config:read("main", "manuals") or "false"
+    if utils.strip_quotes(manuals_cfg) == "true" then
+        append_flag(flags, "manuals")
+    end
+
+    local videos_cfg = skyscraper_config:read("main", "videos") or "false"
+    if utils.strip_quotes(videos_cfg) == "true" then
+        append_flag(flags, "videos")
+    end
+end
+
 function skyscraper.fetch_artwork(rom_path, input_folder, platform, start_at, include_from, refresh)
     local flags = {"unattend"}
     if not refresh then
         table.insert(flags, "onlymissing")
     end
-    local videos_cfg = skyscraper_config:read("main", "videos") or "false"
-    local videos_enabled = (utils.strip_quotes(videos_cfg) == "true")
-    if videos_enabled then
-        table.insert(flags, "videos")
-    end
+    append_enabled_media_flags(flags)
 
     local command = generate_command({
         platform = platform,
@@ -509,21 +526,7 @@ end
 
 function skyscraper.fetch_single(rom_path, rom, input_folder, platform, flags, query)
     flags = flags or {"unattend"}
-
-    local videos_cfg = skyscraper_config:read("main", "videos") or "false"
-    local videos_enabled = (utils.strip_quotes(videos_cfg) == "true")
-    if videos_enabled then
-        local has_videos = false
-        for _, f in ipairs(flags) do
-            if f == "videos" then
-                has_videos = true
-                break
-            end
-        end
-        if not has_videos then
-            table.insert(flags, "videos")
-        end
-    end
+    append_enabled_media_flags(flags)
 
     local fetch_command = generate_command({
         platform = platform,
@@ -533,7 +536,7 @@ function skyscraper.fetch_single(rom_path, rom, input_folder, platform, flags, q
         rom = rom,
         flags = flags,
         query = query, -- Custom search query for refine search
-        refresh = true  -- Force refresh to fetch newly enabled resource types like videos
+        refresh = true  -- Force refresh to fetch newly enabled resource types
     })
     skyscraper.run(fetch_command, input_folder, platform, "fetch", rom)
 end
@@ -546,29 +549,6 @@ function skyscraper.custom_import(rom_path, platform)
         fetch = true
     })
     skyscraper.run(command, "N/A", platform, "import")
-end
-
--- Fetch game manual for single ROM
--- Fetch game manual for single ROM
-function skyscraper.fetch_single_manual(rom_path, rom, input_folder, platform, query)
-    local flags = {"unattend", "manuals"}
-    local videos_cfg = skyscraper_config:read("main", "videos") or "false"
-    local videos_enabled = (utils.strip_quotes(videos_cfg) == "true")
-    if videos_enabled then
-        table.insert(flags, "videos")
-    end
-
-    local command = generate_command({
-        platform = platform,
-        input = rom_path,
-        fetch = true,
-        module = "screenscraper",
-        refresh = true,
-        rom = rom,
-        flags = flags,
-        query = query
-    })
-    skyscraper.run(command, input_folder, platform, "fetch", rom)
 end
 
 function skyscraper.get_sample_presets()

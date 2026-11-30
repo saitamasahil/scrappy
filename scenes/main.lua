@@ -306,46 +306,24 @@ local function has_missing_catalogue_artwork(dest_platform, game_title)
     local base = string.format("%s/%s", catalogue_path, platform_str)
     local required = get_required_output_types_for_current_template()
 
-    local function missing_for(output_type)
-        local fp = string.format("%s/%s/%s.png", base, output_type, game_title)
-        if nativefs.getInfo(fp) then
-            return false
+    if required.box and not artwork.is_catalogue_media_present(base, "box", game_title, "png") then
+        return true
+    end
+    if required.preview and not artwork.is_catalogue_media_present(base, "preview", game_title, "png") then
+        return true
+    end
+    if required.splash and not artwork.is_catalogue_media_present(base, "splash", game_title, "png") then
+        return true
+    end
+
+    if artwork.is_videos_enabled() then
+        if not artwork.is_catalogue_media_present(base, artwork.get_video_target(), game_title, "mp4") then
+            return true
         end
-
-        -- Check sanitized filesystem name
-        local sanitized_title = game_title:gsub(":", "_")
-        if sanitized_title ~= game_title then
-            local fp_sanitized = string.format("%s/%s/%s.png", base, output_type, sanitized_title)
-            if nativefs.getInfo(fp_sanitized) then
-                return false
-            end
-        end
-
-        return true
     end
 
-    if required.box and missing_for("box") then
-        return true
-    end
-    if required.preview and missing_for("preview") then
-        return true
-    end
-    if required.splash and missing_for("splash") then
-        return true
-    end
-
-    local videos_cfg = skyscraper_config:read("main", "videos") or "false"
-    local videos_enabled = (utils.strip_quotes(videos_cfg) == "true")
-    if videos_enabled then
-        local target_folder = artwork.get_video_target()
-        local video_fp = string.format("%s/%s/%s.mp4", base, target_folder, game_title)
-        local sanitized_title = game_title:gsub(":", "_")
-        local video_missing = not nativefs.getInfo(video_fp)
-        if video_missing and sanitized_title ~= game_title then
-            local video_fp_sanitized = string.format("%s/%s/%s.mp4", base, target_folder, sanitized_title)
-            video_missing = not nativefs.getInfo(video_fp_sanitized)
-        end
-        if video_missing then
+    if artwork.is_manuals_enabled() then
+        if not artwork.is_catalogue_media_present(base, "manual", game_title, "pdf") then
             return true
         end
     end
@@ -402,45 +380,22 @@ local function get_missing_media_types(dest_platform, game_title)
     local base = string.format("%s/%s", catalogue_path, platform_str)
     local required = get_required_output_types_for_current_template()
 
-    local function missing_for(output_type)
-        local fp = string.format("%s/%s/%s.png", base, output_type, game_title)
-        if nativefs.getInfo(fp) then
-            return false
-        end
-
-        local sanitized_title = game_title:gsub(":", "_")
-        if sanitized_title ~= game_title then
-            local fp_sanitized = string.format("%s/%s/%s.png", base, output_type, sanitized_title)
-            if nativefs.getInfo(fp_sanitized) then
-                return false
-            end
-        end
-
-        return true
-    end
-
-    if required.box and missing_for("box") then
+    if required.box and not artwork.is_catalogue_media_present(base, "box", game_title, "png") then
         result.box = true
     end
-    if required.preview and missing_for("preview") then
+    if required.preview and not artwork.is_catalogue_media_present(base, "preview", game_title, "png") then
         result.preview = true
     end
-    if required.splash and missing_for("splash") then
+    if required.splash and not artwork.is_catalogue_media_present(base, "splash", game_title, "png") then
         result.splash = true
     end
 
-    local videos_cfg = skyscraper_config:read("main", "videos") or "false"
-    local videos_enabled = (utils.strip_quotes(videos_cfg) == "true")
-    if videos_enabled then
-        local target_folder = artwork.get_video_target()
-        local video_fp = string.format("%s/%s/%s.mp4", base, target_folder, game_title)
-        local sanitized_title = game_title:gsub(":", "_")
-        local video_missing = not nativefs.getInfo(video_fp)
-        if video_missing and sanitized_title ~= game_title then
-            local video_fp_sanitized = string.format("%s/%s/%s.mp4", base, target_folder, sanitized_title)
-            video_missing = not nativefs.getInfo(video_fp_sanitized)
-        end
-        result.video = video_missing
+    if artwork.is_videos_enabled() then
+        result.video = not artwork.is_catalogue_media_present(base, artwork.get_video_target(), game_title, "mp4")
+    end
+
+    if artwork.is_manuals_enabled() then
+        result.manual = not artwork.is_catalogue_media_present(base, "manual", game_title, "pdf")
     end
 
     return result
@@ -637,10 +592,10 @@ local function scrape_platforms()
             -- Check for game in cache by path or filename
             local cached_res = platform_cache and (platform_cache[rom_lower] or platform_cache[rom_lower:match("([^/]+)$")])
 
-            local videos_cfg = skyscraper_config:read("main", "videos") or "false"
-            local videos_enabled = (utils.strip_quotes(videos_cfg) == "true")
+            local videos_enabled = artwork.is_videos_enabled()
+            local manuals_enabled = artwork.is_manuals_enabled()
 
-            local needs_fetch, refresh = artwork.get_fetch_requirements(cached_res, videos_enabled, offline_mode)
+            local needs_fetch, refresh = artwork.get_fetch_requirements(cached_res, videos_enabled, manuals_enabled, offline_mode)
             if needs_fetch then
                 table.insert(fetch_rom_files, rom)
                 uncached_games = true

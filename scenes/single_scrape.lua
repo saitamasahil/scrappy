@@ -30,7 +30,6 @@ local theme = configs.theme
 
 local last_selected_platform = nil
 local last_selected_rom = nil
-local focused_rom = nil -- Tracks currently focused ROM for X button manual scraping
 local active_column = 1 -- 1 for platforms, 2 for ROMs
 local show_missing_only = false
 local missing_filter_item = nil
@@ -39,7 +38,6 @@ local state = {
     scraping = false,
     fetch_stage = false,
     generate_stage = false,
-    manual_mode = false,
     current_game = nil,
     current_platform = nil,
     log = {},
@@ -95,7 +93,6 @@ local function halt_scraping()
     state.scraping = false
     state.fetch_stage = false
     state.generate_stage = false
-    state.manual_mode = false
     state.current_game = nil
     state.current_platform = nil
     state.log = {}
@@ -197,11 +194,7 @@ local function on_refine_search_done(query, target)
     state.refine_attempted = true
 
     -- Call fetch_single with custom query
-    if state.manual_mode then
-        skyscraper.fetch_single_manual(rom_path, rom, last_selected_platform, platform_dest, query)
-    else
-        skyscraper.fetch_single(rom_path, rom, last_selected_platform, platform_dest, {"unattend"}, query)
-    end
+    skyscraper.fetch_single(rom_path, rom, last_selected_platform, platform_dest, {"unattend"}, query)
 end
 
 local function on_refine_search_cancel(target)
@@ -404,10 +397,9 @@ local function get_rom_media_status(dest_platform, rom)
     local total = 0
     local present = 0
 
-    local function check_type(output_type)
+    local function check_type(output_type, ext)
         total = total + 1
-        local fp = string.format("%s/%s/%s.png", base, output_type, game_title)
-        if nativefs.getInfo(fp) ~= nil then
+        if artwork.is_catalogue_media_present(base, output_type, game_title, ext or "png") then
             present = present + 1
         end
     end
@@ -422,21 +414,12 @@ local function get_rom_media_status(dest_platform, rom)
         check_type("splash")
     end
 
-    local videos_cfg = skyscraper_config:read("main", "videos") or "false"
-    local videos_enabled = (utils.strip_quotes(videos_cfg) == "true")
-    if videos_enabled then
-        total = total + 1
-        local target_folder = artwork.get_video_target()
-        local video_fp = string.format("%s/%s/%s.mp4", base, target_folder, game_title)
-        local sanitized_title = game_title:gsub(":", "_")
-        local video_found = (nativefs.getInfo(video_fp) ~= nil)
-        if not video_found and sanitized_title ~= game_title then
-            local video_fp_sanitized = string.format("%s/%s/%s.mp4", base, target_folder, sanitized_title)
-            video_found = (nativefs.getInfo(video_fp_sanitized) ~= nil)
-        end
-        if video_found then
-            present = present + 1
-        end
+    if artwork.is_videos_enabled() then
+        check_type(artwork.get_video_target(), "mp4")
+    end
+
+    if artwork.is_manuals_enabled() then
+        check_type("manual", "pdf")
     end
 
     if total == 0 then
@@ -573,74 +556,6 @@ local function on_rom_press(rom)
     end
 end
 
-local function on_manual_scrape(rom)
-    last_selected_rom = rom
-    local rom_path = user_config:get_platform_path(last_selected_platform)
-    local platforms = user_config:get().platforms
-
-    -- Check if offline mode is enabled
-    local offline_mode = (user_config:read("main", "offlineMode") == "1")
-    if offline_mode then
-        dispatch_info("Offline Mode Active",
-            "Scraping game manuals requires an internet connection. Please disable Offline Mode in Advanced Tools.")
-        toggle_info()
-        return
-    end
-
-    -- Check Network
-    if not wifi.is_connected() then
-        dispatch_info("No Network Connection", "Please connect to a network and try again.")
-        toggle_info()
-        return
-    end
-
-    local platform_dest = platforms[last_selected_platform]
-    if not platform_dest or platform_dest == "unmapped" then
-        dispatch_info("Error",
-            "Selected platform is not mapped to a muOS core. Open Settings and rescan/assign cores.")
-        toggle_info()
-        return
-    end
-
-    -- Clear stale abort signals
-    while channels.SKYSCRAPER_ABORT:pop() do
-    end
-
-    log.write(string.format("[single_scrape] Starting manual scrape for ROM: %s", rom))
-
-    state.scraping = true
-    state.fetch_stage = true
-    state.generate_stage = false
-    state.manual_mode = true
-    state.current_game = utils.get_filename(rom)
-    state.current_platform = platform_dest
-    state.log = {}
-
-    if scraping_window then
-        local ui_platform = scraping_window ^ "platform"
-        local ui_game = scraping_window ^ "game"
-        local ui_status = scraping_window ^ "status"
-        if ui_platform then
-            ui_platform.text = muos.platforms[platform_dest] or platform_dest or "N/A"
-        end
-        if ui_game then
-            ui_game.text = state.current_game or "N/A"
-        end
-        if ui_status then
-            ui_status.text = "Fetching manual..."
-        end
-        local ui_source = scraping_window ^ "scraper_source"
-        if ui_source then
-            ui_source.text = "Source: ScreenScraper"
-        end
-        scraping_window.visible = true
-        scraping_window.fade = 0
-    end
-
-    skyscraper.fetch_single_manual(rom_path, rom, last_selected_platform, platform_dest)
-    sound.play("nav_confirm")
-end
-
 local function on_return()
     if info_window.visible then
         toggle_info()
@@ -707,9 +622,6 @@ local function load_rom_buttons(src_platform, dest_platform)
                 width = ((w_width - 30) / 3) * 2,
                 onClick = function()
                     on_rom_press(rom)
-                end,
-                onFocus = function()
-                    focused_rom = rom
                 end,
                 disabled = true,
                 active = true,
@@ -868,31 +780,6 @@ local function process_fetched_game()
                 script_path, cache_path, t.platform, rom_escaped))
         end
 
-        -- Extract manual PDF from cache
-        if state.manual_mode then
-            local ui_status = scraping_window ^ "status"
-            if ui_status then
-                ui_status.text = "Extracting manual..."
-            end
-
-            local copied, skipped = artwork.extract_manuals(t.platform, state.current_game)
-
-            state.scraping = false
-            state.manual_mode = false
-            scraping_window.visible = false
-            state.log = {}
-
-            if copied > 0 then
-                dispatch_info("Manual Downloaded", string.format("Game manual saved for %s.\nUse the built-in book reader Chutney. Select core from Media > Book Reader > Chutney.", state.current_game))
-            elseif skipped > 0 then
-                dispatch_info("Manual Exists", string.format("Manual already exists for %s.", state.current_game))
-            else
-                dispatch_info("No Manual Found", string.format("No manual available for %s on ScreenScraper.", state.current_game))
-            end
-            toggle_info()
-            return
-        end
-
         -- For IGDB, patch localized cover in cache before template generation.
         -- Preserve template overlays in final output
         artwork.override_igdb_cover_in_cache(t.platform, state.current_game or utils.get_filename(last_selected_rom))
@@ -1000,7 +887,6 @@ function single_scrape:load()
 
     last_selected_platform = nil
     last_selected_rom = nil
-    focused_rom = nil
     active_column = 1
     -- Restore persisted setting
     show_missing_only = (user_config:read("main", "showMissingOnly") == "1")
@@ -1092,7 +978,6 @@ function single_scrape:load()
     footer = component { row = true, gap = 15 * _G.scale }
         + label { id = "footer_a", text = "Select", icon = "button_a" }
         + label { id = "footer_b", text = "Back", icon = "button_b" }
-        + label { id = "footer_x", text = "Get Manual", icon = "button_x" }
         + label { id = "footer_dpad", text = "Navigate", icon = "dpad" }
         + label { id = "footer_select", text = "Settings", icon = "select" }
     footer:updatePosition(w_width * 0.5 - footer.width * 0.5, w_height - footer.height - (15 * _G.scale))
@@ -1246,11 +1131,6 @@ function single_scrape:keypressed(key)
         sound.play("option")
         toggle_missing_filter(not show_missing_only)
     end
-
-    -- X button for manual scraping
-    if key == "x" and not state.scraping and active_column == 2 and focused_rom then
-        on_manual_scrape(focused_rom)
-    end
 end
 
 function single_scrape:gamepadpressed(joystick, button)
@@ -1310,11 +1190,6 @@ function single_scrape:gamepadpressed(joystick, button)
     if not state.scraping then
         if menu.gamepadpressed then
             menu:gamepadpressed(joystick, button)
-        end
-        -- X button for manual scraping
-        if button == "x" and active_column == 2 and focused_rom then
-            on_manual_scrape(focused_rom)
-            return true
         end
         -- Y button for global filter toggle
         if button == "y" and (active_column == 2 or last_selected_platform) then

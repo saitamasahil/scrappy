@@ -68,6 +68,7 @@ local confirm_popup, confirm_popup_visible = nil, false
 local clear_cache_popup_visible = false
 local offline_popup_visible = false -- Offline mode confirmation popup
 local confirm_fade, clear_cache_fade, offline_fade = 0, 0, 0 -- Zoom animation state
+local manual_warning_visible, manual_warning_fade = false, 0
 local video_warning_visible, video_warning_fade = false, 0
 local accent_popup, accent_menu
 local artwork_manager_running = false
@@ -759,17 +760,33 @@ local function on_cancel_offline_mode()
     offline_popup_visible = false
 end
 
-local function on_confirm_video_warning()
-    video_warning_visible = false
-    skyscraper_config:insert("main", "videos", '"true"')
+local function set_skyscraper_media_toggle(config_key, item_id, label_prefix, enabled)
+    skyscraper_config:insert("main", config_key, enabled and '"true"' or '"false"')
     skyscraper_config:save()
-    local item = menu ^ "video_toggle"
+    local item = menu and (menu ^ item_id)
     if item then
-        item.text = "Video Preview Scraping: ON"
+        item.text = label_prefix .. ": " .. (enabled and "ON" or "OFF")
     end
     if sound.enabled then
-        sound.play("nav_confirm")
+        sound.play(enabled and "nav_confirm" or "nav_back")
     end
+end
+
+local function on_confirm_manual_warning()
+    manual_warning_visible = false
+    set_skyscraper_media_toggle("manuals", "manual_toggle", "Scrape Game Manuals", true)
+end
+
+local function on_cancel_manual_warning()
+    manual_warning_visible = false
+    if sound.enabled then
+        sound.play("nav_back")
+    end
+end
+
+local function on_confirm_video_warning()
+    video_warning_visible = false
+    set_skyscraper_media_toggle("videos", "video_toggle", "Video Preview Scraping", true)
 end
 
 local function on_cancel_video_warning()
@@ -1943,28 +1960,30 @@ function tools:load()
             end
         end
     } + listitem {
+        id = "manual_toggle",
+        text = function()
+            return "Scrape Game Manuals: " .. (artwork.is_manuals_enabled() and "ON" or "OFF")
+        end,
+        width = item_width,
+        icon = "manual",
+        onClick = function()
+            if artwork.is_manuals_enabled() then
+                set_skyscraper_media_toggle("manuals", "manual_toggle", "Scrape Game Manuals", false)
+            else
+                manual_warning_visible = true
+                manual_warning_fade = 0
+            end
+        end
+    } + listitem {
         id = "video_toggle",
         text = function()
-            local videos_cfg = skyscraper_config:read("main", "videos") or "false"
-            local videos_enabled = (utils.strip_quotes(videos_cfg) == "true")
-            return "Video Preview Scraping: " .. (videos_enabled and "ON" or "OFF")
+            return "Video Preview Scraping: " .. (artwork.is_videos_enabled() and "ON" or "OFF")
         end,
         width = item_width,
         icon = "video",
         onClick = function()
-            local videos_cfg = skyscraper_config:read("main", "videos") or "false"
-            local videos_enabled = (utils.strip_quotes(videos_cfg) == "true")
-            if videos_enabled then
-                -- Turn OFF directly
-                skyscraper_config:insert("main", "videos", '"false"')
-                skyscraper_config:save()
-                local item = menu ^ "video_toggle"
-                if item then
-                    item.text = "Video Preview Scraping: OFF"
-                end
-                if sound.enabled then
-                    sound.play("nav_back")
-                end
+            if artwork.is_videos_enabled() then
+                set_skyscraper_media_toggle("videos", "video_toggle", "Video Preview Scraping", false)
             else
                 -- Show warning popup before turning ON
                 video_warning_visible = true
@@ -2693,16 +2712,8 @@ local function draw_offline_popup()
     love.graphics.pop()
 end
 
--- Draw the video warning confirmation popup
-local function draw_video_warning_popup()
-    if not video_warning_visible then
-        video_warning_fade = 0
-        return
-    end
-
-    video_warning_fade = video_warning_fade + (1 - video_warning_fade) * 20 * love.timer.getDelta()
-    if video_warning_fade > 0.999 then video_warning_fade = 1 end
-
+-- Draw a toggle warning confirmation popup
+local function draw_toggle_warning_popup(fade, title, msg)
     local sw, sh = love.graphics.getWidth(), love.graphics.getHeight()
     local font = love.graphics.getFont()
     local font_h = font:getHeight()
@@ -2711,22 +2722,20 @@ local function draw_video_warning_popup()
     love.graphics.origin()
 
     -- Dim background
-    love.graphics.setColor(0, 0, 0, 0.8 * video_warning_fade)
+    love.graphics.setColor(0, 0, 0, 0.8 * fade)
     love.graphics.rectangle("fill", 0, 0, sw, sh)
 
-    local popup_scale = 0.85 + 0.15 * video_warning_fade
+    local popup_scale = 0.85 + 0.15 * fade
     love.graphics.translate(sw / 2, sh / 2)
     love.graphics.scale(popup_scale, popup_scale)
     love.graphics.translate(-sw / 2, -sh / 2)
 
     -- Popup box dimensions
     local box_w = math.min(sw - (40 * _G.scale), 360 * _G.scale)
-    
-    -- Warning message
-    local msg = "Enabling video scraping consumes significantly more storage space and download time. Proceed?"
+
     local _, lines = font:getWrap(msg, box_w - (30 * _G.scale))
     local text_h = #lines * font_h
-    
+
     local title_h = font_h + (30 * _G.scale)
     local button_h = (38 * _G.scale)
     local box_h = text_h + title_h + button_h + (20 * _G.scale)
@@ -2745,7 +2754,7 @@ local function draw_video_warning_popup()
     love.graphics.setColor(1, 1, 1, 1)
 
     -- Title
-    love.graphics.printf("Enable Videos?", box_x, box_y + (12 * _G.scale), box_w, "center")
+    love.graphics.printf(title, box_x, box_y + (12 * _G.scale), box_w, "center")
 
     -- Draw message
     love.graphics.printf(msg, box_x + (15 * _G.scale), box_y + title_h, box_w - (30 * _G.scale), "center")
@@ -2775,6 +2784,38 @@ local function draw_video_warning_popup()
     love.graphics.print("No", cancel_x + icon_size + (6 * _G.scale), btn_y + (icon_size - font_h) / 2)
 
     love.graphics.pop()
+end
+
+local function step_fade(visible, fade)
+    if not visible then
+        return 0
+    end
+    local next_fade = fade + (1 - fade) * 20 * love.timer.getDelta()
+    if next_fade > 0.999 then
+        return 1
+    end
+    return next_fade
+end
+
+local function draw_manual_warning_popup()
+    manual_warning_fade = step_fade(manual_warning_visible, manual_warning_fade)
+    if not manual_warning_visible then return end
+    draw_toggle_warning_popup(
+        manual_warning_fade,
+        "Enable Manuals?",
+        "Game manuals will be downloaded when available. While playing in Pickles, press Menu + Select to open a game's manual after scraping. Proceed?"
+    )
+end
+
+-- Draw the video warning confirmation popup
+local function draw_video_warning_popup()
+    video_warning_fade = step_fade(video_warning_visible, video_warning_fade)
+    if not video_warning_visible then return end
+    draw_toggle_warning_popup(
+        video_warning_fade,
+        "Enable Videos?",
+        "Enabling video scraping consumes significantly more storage space and download time. Proceed?"
+    )
 end
 
 local function draw_missing_media_popup()
@@ -2968,6 +3009,7 @@ function tools:draw()
     draw_clear_cache_popup()
     draw_offline_popup()
     draw_missing_media_popup()
+    draw_manual_warning_popup()
     draw_video_warning_popup()
     draw_template_popup()
     info_window:draw()
@@ -2984,6 +3026,7 @@ function tools:draw()
                          confirm_popup_visible or 
                          clear_cache_popup_visible or 
                          offline_popup_visible or
+                         manual_warning_visible or
                          video_warning_visible or
                          template_popup_visible
     
@@ -3074,6 +3117,17 @@ function tools:keypressed(key)
             return
         elseif key == "escape" or key == "b" then
             on_cancel_offline_mode()
+            return
+        end
+        return -- Block all other keys while popup is visible
+    end
+
+    if manual_warning_visible then
+        if key == "return" or key == "a" then
+            on_confirm_manual_warning()
+            return
+        elseif key == "escape" or key == "b" then
+            on_cancel_manual_warning()
             return
         end
         return -- Block all other keys while popup is visible
@@ -3340,6 +3394,28 @@ function tools:gamepadpressed(joystick, button)
             return true
         elseif btn == 'b' then
             on_cancel_offline_mode()
+            return true
+        end
+        return true -- Block all buttons while popup is visible
+    end
+
+    if manual_warning_visible then
+        if btn == "a" then
+            on_confirm_manual_warning()
+            return true
+        elseif btn == "b" then
+            on_cancel_manual_warning()
+            return true
+        end
+        return true -- Block all buttons while popup is visible
+    end
+
+    if video_warning_visible then
+        if btn == "a" then
+            on_confirm_video_warning()
+            return true
+        elseif btn == "b" then
+            on_cancel_video_warning()
             return true
         end
         return true -- Block all buttons while popup is visible

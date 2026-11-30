@@ -28,11 +28,11 @@ Scrappy leverages multi-threaded generation to build artwork faster. Setting thi
 
 ### ROM Status Indicators (Single Scrape)
 In the Single Scrape menu, each game displays a color indicator showing its current media coverage:
-- **Green**: Complete. All media required by your active layout template (and video, if video scraping is enabled) exist on disk.
-- **Orange**: Partial. Some media files exist (such as box art or preview image), but one or more enabled items are missing (such as no video being available on ScreenScraper).
-- **Red**: None. No artwork or video files exist for this ROM.
+- **Green**: Complete. All required artwork defined by your active layout template (plus game manual and video, when those options are enabled) exist on disk.
+- **Orange**: Partial. Some media files exist (such as box art or preview image), but one or more enabled items are missing (such as no manual or video being available on ScreenScraper).
+- **Red**: None. No enabled artwork, manual, or video files exist for this ROM.
 
-When 'Video Previews' is disabled in Advanced Tools, videos are excluded from the check and games with full static artwork remain Green. Turning on 'Show Only Missing Artwork' displays both Orange (incomplete) and Red (unscraped) ROMs.
+When 'Scrape Game Manuals' or 'Video Preview Scraping' is disabled in Advanced Tools, those types are excluded from the check and games with full static artwork remain Green. Turning on 'Show Only Missing Artwork' displays both Orange (incomplete) and Red (unscraped) ROMs.
 
 ### Web Tools
 Enable these tools via Advanced Tools, then open the displayed IP address in a browser on any phone/PC connected to the same Wi-Fi network:
@@ -86,6 +86,9 @@ While scraping is running, Scrappy hosts a real-time web dashboard. Open the dis
 
 ### Template Resolution Filter
 Under Settings, 'Filter Templates by Resolution' automatically hides XML artwork templates that do not match your device's screen aspect ratio (e.g., 640x480 vs 720x720). Disable this option if you want to preview or use templates designed for other resolutions.
+
+### Game Manuals
+Game manual downloading can be toggled in Advanced Tools. When enabled, available PDF manuals are saved under the platform's 'manual' catalogue folder and can be opened in Pickles with Menu + Select. In Single Scrape, games require all enabled media (including manual) for a Green indicator; missing items show Orange.
 
 ### Video Previews
 Video preview downloading can be toggled in Advanced Tools. When enabled, ScreenScraper will download short video clips alongside graphics. In Single Scrape, games will require a video clip to display a Green status; if static artwork exists but no video is found, the game displays an Orange indicator.
