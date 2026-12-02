@@ -1,6 +1,7 @@
 local component = require("lib.gui.badr")
 local icon      = require("lib.gui.icon")
 local theme     = require("helpers.config").theme
+local utils     = require("helpers.utils")
 
 return function(props)
   local font = props.font or love.graphics.getFont()
@@ -9,12 +10,12 @@ return function(props)
     vertical = ((props.topPadding or 4) + (props.bottomPadding or 4)) * (_G.scale or 1)
   }
   local options = props.options or {}
-  local currentIndex = props.startIndex or 1
+  local currentIndex = #options > 0 and math.max(1, math.min(#options, props.startIndex or 1)) or 1
 
   -- Calculate width and height based on the longest option text
   local maxTextWidth = 0
   for _, option in ipairs(options) do
-    maxTextWidth = math.max(maxTextWidth, font:getWidth(option))
+    maxTextWidth = math.max(maxTextWidth, font:getWidth(utils.sanitize_utf8(option)))
   end
 
   local iconSize = 22 * (_G.scale or 1) -- Define the size of the icons
@@ -123,7 +124,7 @@ return function(props)
       end
 
       -- Update scroll offset if text is wider than the button
-      local textWidth = font:getWidth(self.options[self.currentIndex] or "")
+      local textWidth = font:getWidth(utils.sanitize_utf8(self.options[self.currentIndex] or ""))
       -- Only scroll if the button is focused and the text is longer than the button width
       if self.focused and textWidth > contentWidth then
         self.scrollTimer = (self.scrollTimer or 0) + dt
@@ -225,7 +226,7 @@ return function(props)
       end
 
       -- Draw the current option text, centered between the icons
-      local currentOption = self.options[self.currentIndex] or ""
+      local currentOption = utils.sanitize_utf8(self.options[self.currentIndex] or "")
       local textY = self.y + self.height * 0.5 - font:getHeight() * 0.5
 
       love.graphics.setColor(textColor)

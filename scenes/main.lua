@@ -79,9 +79,10 @@ local dashboard_log_lines = {}
 local dashboard_cached_ip = nil -- Cached before scraping starts to avoid blocking network probe
 
 -- Load button icons for popup buttons
-local button_a_icon = love.graphics.newImage("assets/inputs/switch_button_a.png")
-local button_b_icon = love.graphics.newImage("assets/inputs/switch_button_b.png")
-local button_x_icon = love.graphics.newImage("assets/inputs/switch_button_x.png")
+local button_a_icon, button_b_icon, button_x_icon
+pcall(function() button_a_icon = love.graphics.newImage("assets/inputs/switch_button_a.png") end)
+pcall(function() button_b_icon = love.graphics.newImage("assets/inputs/switch_button_b.png") end)
+pcall(function() button_x_icon = love.graphics.newImage("assets/inputs/switch_button_x.png") end)
 
 local function format_time(seconds)
     if not seconds or seconds < 0 or seconds == math.huge or seconds ~= seconds then
@@ -243,8 +244,8 @@ local function show_info_window(title, content)
     end
     info_window.visible = true
     info_window.fade = 0 -- Reset fade transition
-    info_window.title = title
-    info_window.content = content
+    info_window.title = title or "Info"
+    info_window.content = content ~= nil and tostring(content) or ""
 end
 
 local function get_required_output_types_for_current_template()
@@ -484,6 +485,10 @@ local function scrape_platforms()
 
         -- Use platform root to support dual storage cards
         local platform_path = user_config:get_platform_path(src)
+        if not platform_path or platform_path == "" then
+            log.write("Skipping " .. src .. " because ROM path is unavailable")
+            goto skip
+        end
 
         -- Identify if this platform needs fetching
         local uncached_games = false
@@ -1129,7 +1134,7 @@ local function update_state(t)
         local ui_fetch_progress = scraping_window ^ "fetch_progress"
         -- Update UI
         if ui_platform then
-            ui_platform.text = muos.platforms[t.platform] or t.platform or "N/A"
+            ui_platform.text = (t.platform and muos.platforms[t.platform]) or t.platform or "N/A"
         end
         if ui_game then
             ui_game.text = t.title or "N/A"
@@ -1138,7 +1143,7 @@ local function update_state(t)
         local ui_source = scraping_window ^ "scraper_source"
         if ui_source then
             if state.fetch_phase then
-                local module = skyscraper.get_module_name(t.platform)
+                local module = t.platform and skyscraper.get_module_name(t.platform)
                 local module_map = {
                     screenscraper = "ScreenScraper",
                     thegamesdb = "TheGamesDB",
@@ -1156,7 +1161,7 @@ local function update_state(t)
 
             -- Remove task from tasks list
             state.tasks = state.tasks - 1
-            if t.success then
+            if t.success and t.platform then
                 -- Reload preview using the user's selected output type
                 local output_path = skyscraper_config:read("main", "gameListFolder")
                 output_path = output_path and utils.strip_quotes(output_path) or "data/output"
@@ -1168,7 +1173,7 @@ local function update_state(t)
                 state.reload_preview = true
                 -- Copy game artwork
                 artwork.copy_to_catalogue(t.platform, t.title)
-            else
+            elseif not t.success then
                 add_failed_task(t.title)
             end
 
@@ -1213,7 +1218,9 @@ local function update_state(t)
                 state.log = {}
                 -- Clear log
                 local scraping_log = scraping_window ^ "scraping_log"
-                scraping_log.text = ""
+                if scraping_log then
+                    scraping_log.text = ""
+                end
                 -- Show success message
                 show_info_window("Finished scraping",
                     string.format("Scraped %d games, %d failed or skipped! %s", grand_total, #state.failed_tasks,
@@ -1350,12 +1357,12 @@ function main:load()
     loader:load()
     if not wifi_icon then
         if nativefs.getInfo("assets/icons/wifi.png") then
-            wifi_icon = love.graphics.newImage("assets/icons/wifi.png")
+            pcall(function() wifi_icon = love.graphics.newImage("assets/icons/wifi.png") end)
         end
     end
     if not offline_icon then
         if nativefs.getInfo("assets/icons/offline.png") then
-            offline_icon = love.graphics.newImage("assets/icons/offline.png")
+            pcall(function() offline_icon = love.graphics.newImage("assets/icons/offline.png") end)
         end
     end
     -- Load offline mode setting from config
@@ -1838,8 +1845,8 @@ local function process_game_queue()
             print("Skipping game " .. game)
             -- continue to next item in loop
         else
-            local platform_path = user_config:get_platform_path(input_folder)
-            if not input_folder then
+            local platform_path = input_folder and user_config:get_platform_path(input_folder) or nil
+            if not input_folder or not platform_path then
                 log.write("No valid platform found")
                 -- Send finished signal to prevent blocking
                 channels.SKYSCRAPER_GEN_OUTPUT:push({
@@ -2007,7 +2014,7 @@ function main:update(dt)
 end
 
 function main:draw()
-    love.graphics.clear(utils.hex_v(theme:read("main", "BACKGROUND")))
+    love.graphics.clear(theme:read_color("main", "BACKGROUND", "#000000"))
     menu:draw()
     info_window:draw()
     scraping_window:draw()
@@ -2067,7 +2074,7 @@ function main:draw()
         end
 
         -- Draw text in Accent Color
-        love.graphics.setColor(theme:read_color("button", "BUTTON_FOCUS"))
+        love.graphics.setColor(theme:read_color("button", "BUTTON_FOCUS", "#cbaa0f"))
 
         if #parts == 2 then
             local x_cursor = x_pos

@@ -96,10 +96,15 @@ end
 for name, path in pairs(icon_paths) do
   local info = love.filesystem.getInfo(path)
   if info then
-    local data = love.image.newImageData(path)
-    icons[name] = love.graphics.newImage(data)
-    local x, y, w, h = get_content_bounds(data)
-    icon_metadata[name] = { x = x, y = y, w = w, h = h }
+    local ok, data = pcall(love.image.newImageData, path)
+    if ok and data then
+      local ok_img, loaded = pcall(love.graphics.newImage, data)
+      if ok_img and loaded then
+        icons[name] = loaded
+        local x, y, w, h = get_content_bounds(data)
+        icon_metadata[name] = { x = x, y = y, w = w, h = h }
+      end
+    end
   end
 end
 
@@ -109,10 +114,21 @@ return function(props)
   local meta = icon_metadata[name] or icon_metadata["warn"]
 
   local boxSize = props.size or (24 * (_G.scale or 1))
-  
+  if not img or not meta then
+    return component {
+      id = props.id or tostring(love.timer.getTime()),
+      x = props.x or 0,
+      y = props.y or 0,
+      width = boxSize,
+      height = boxSize,
+      focusable = false,
+      draw = function() end,
+    }
+  end
+
   -- Normalization Scaling: 
   -- Scale using content bounds
-  local scale = boxSize / math.max(meta.w, meta.h)
+  local scale = boxSize / math.max(1, math.max(meta.w, meta.h))
   local sx, sy = scale, scale
 
   -- Center accurately based on content bounds

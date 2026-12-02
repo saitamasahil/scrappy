@@ -1,11 +1,14 @@
 local utils = {}
 
 function utils.split(inputstr, sep)
+    if not inputstr then
+        return {}
+    end
     if sep == nil then
         sep = "%s"
     end
     -- Strip carriage returns to handle Windows line endings on Linux
-    local s = inputstr:gsub("\r", "")
+    local s = tostring(inputstr):gsub("\r", "")
     local t = {}
     for str in string.gmatch(s, "([^" .. sep .. "]+)") do
         table.insert(t, str)
@@ -14,7 +17,98 @@ function utils.split(inputstr, sep)
 end
 
 function utils.strip_ansi_colors(str)
-    return str:gsub("\27%[%d*;*%d*m", "")
+    if not str then
+        return ""
+    end
+    return tostring(str):gsub("\27%[%d*;*%d*m", "")
+end
+
+function utils.sanitize_utf8(str)
+    if str == nil then
+        return ""
+    end
+    local s = tostring(str)
+    local len = #s
+    local i = 1
+    local invalid = false
+
+    while i <= len do
+        local b = s:byte(i)
+        if b < 0x80 then
+            i = i + 1
+        else
+            local seq_len = 0
+            local b2, b3, b4 = s:byte(i + 1, i + 3)
+            if b >= 0xC2 and b <= 0xDF and b2 and b2 >= 0x80 and b2 <= 0xBF then
+                seq_len = 2
+            elseif b == 0xE0 and b2 and b3 and b2 >= 0xA0 and b2 <= 0xBF and b3 >= 0x80 and b3 <= 0xBF then
+                seq_len = 3
+            elseif ((b >= 0xE1 and b <= 0xEC) or (b >= 0xEE and b <= 0xEF)) and b2 and b3
+                and b2 >= 0x80 and b2 <= 0xBF and b3 >= 0x80 and b3 <= 0xBF then
+                seq_len = 3
+            elseif b == 0xED and b2 and b3 and b2 >= 0x80 and b2 <= 0x9F and b3 >= 0x80 and b3 <= 0xBF then
+                seq_len = 3
+            elseif b == 0xF0 and b2 and b3 and b4 and b2 >= 0x90 and b2 <= 0xBF
+                and b3 >= 0x80 and b3 <= 0xBF and b4 >= 0x80 and b4 <= 0xBF then
+                seq_len = 4
+            elseif b >= 0xF1 and b <= 0xF3 and b2 and b3 and b4 and b2 >= 0x80 and b2 <= 0xBF
+                and b3 >= 0x80 and b3 <= 0xBF and b4 >= 0x80 and b4 <= 0xBF then
+                seq_len = 4
+            elseif b == 0xF4 and b2 and b3 and b4 and b2 >= 0x80 and b2 <= 0x8F
+                and b3 >= 0x80 and b3 <= 0xBF and b4 >= 0x80 and b4 <= 0xBF then
+                seq_len = 4
+            end
+            if seq_len == 0 then
+                invalid = true
+                break
+            end
+            i = i + seq_len
+        end
+    end
+
+    if not invalid then
+        return s
+    end
+
+    local out = {}
+    i = 1
+    while i <= len do
+        local b = s:byte(i)
+        if b < 0x80 then
+            out[#out + 1] = string.char(b)
+            i = i + 1
+        else
+            local seq_len = 0
+            local b2, b3, b4 = s:byte(i + 1, i + 3)
+            if b >= 0xC2 and b <= 0xDF and b2 and b2 >= 0x80 and b2 <= 0xBF then
+                seq_len = 2
+            elseif b == 0xE0 and b2 and b3 and b2 >= 0xA0 and b2 <= 0xBF and b3 >= 0x80 and b3 <= 0xBF then
+                seq_len = 3
+            elseif ((b >= 0xE1 and b <= 0xEC) or (b >= 0xEE and b <= 0xEF)) and b2 and b3
+                and b2 >= 0x80 and b2 <= 0xBF and b3 >= 0x80 and b3 <= 0xBF then
+                seq_len = 3
+            elseif b == 0xED and b2 and b3 and b2 >= 0x80 and b2 <= 0x9F and b3 >= 0x80 and b3 <= 0xBF then
+                seq_len = 3
+            elseif b == 0xF0 and b2 and b3 and b4 and b2 >= 0x90 and b2 <= 0xBF
+                and b3 >= 0x80 and b3 <= 0xBF and b4 >= 0x80 and b4 <= 0xBF then
+                seq_len = 4
+            elseif b >= 0xF1 and b <= 0xF3 and b2 and b3 and b4 and b2 >= 0x80 and b2 <= 0xBF
+                and b3 >= 0x80 and b3 <= 0xBF and b4 >= 0x80 and b4 <= 0xBF then
+                seq_len = 4
+            elseif b == 0xF4 and b2 and b3 and b4 and b2 >= 0x80 and b2 <= 0x8F
+                and b3 >= 0x80 and b3 <= 0xBF and b4 >= 0x80 and b4 <= 0xBF then
+                seq_len = 4
+            end
+            if seq_len > 0 then
+                out[#out + 1] = s:sub(i, i + seq_len - 1)
+                i = i + seq_len
+            else
+                out[#out + 1] = "?"
+                i = i + 1
+            end
+        end
+    end
+    return table.concat(out)
 end
 
 function utils.table_length(t)
@@ -26,7 +120,10 @@ function utils.table_length(t)
 end
 
 function utils.strip_quotes(str)
-    return str:gsub('"', '')
+    if not str then
+        return ""
+    end
+    return tostring(str):gsub('"', '')
 end
 
 function utils.append_quotes(str)
@@ -87,19 +184,27 @@ function utils.unescape_html(input)
     return unescapedString
 end
 
+local function parse_hex_color(hex, value)
+    if type(hex) ~= "string" then
+        return {0, 0, 0, value or 1}
+    end
+    local cleaned = hex:gsub("^#", "")
+    if #cleaned < 6 then
+        return {0, 0, 0, value or 1}
+    end
+    return {(tonumber(string.sub(cleaned, 1, 2), 16) or 0) / 256,
+            (tonumber(string.sub(cleaned, 3, 4), 16) or 0) / 256,
+            (tonumber(string.sub(cleaned, 5, 6), 16) or 0) / 256, value or 1}
+end
+
 -- https://github.com/s-walrus/hex2color/blob/master/hex2color.lua
 function utils.hex(hex, value)
-    return {tonumber(string.sub(hex, 2, 3), 16) / 256, tonumber(string.sub(hex, 4, 5), 16) / 256,
-            tonumber(string.sub(hex, 6, 7), 16) / 256, value or 1}
+    return parse_hex_color(hex, value)
 end
 
 -- https://github.com/s-walrus/hex2color/blob/master/hex2color.lua
 function utils.hex_v(hex, value)
-    if not hex then
-        return {0, 0, 0, 1}
-    end
-    return {tonumber(string.sub(hex, 1, 2), 16) / 256, tonumber(string.sub(hex, 3, 4), 16) / 256,
-            tonumber(string.sub(hex, 5, 6), 16) / 256, value or 1}
+    return parse_hex_color(hex, value)
 end
 
 -- http://lua-users.org/wiki/SortedIteration

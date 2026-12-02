@@ -46,7 +46,8 @@ return function(props)
 
       if not isDescendantOf(focusedChild, self) then
         -- Reset scroll to top when focus moves directly above this container
-        if focusedChild.x < self.x + self.width
+        if focusedChild.x and focusedChild.y and focusedChild.width and focusedChild.height
+          and focusedChild.x < self.x + self.width
           and focusedChild.x + focusedChild.width > self.x
           and focusedChild.y + focusedChild.height <= self.y
         then
@@ -126,8 +127,20 @@ return function(props)
       local x1, y1 = love.graphics.transformPoint(self.x, self.y)
       local x2, y2 = love.graphics.transformPoint(self.x + self.width, self.y + self.height)
       local sx, sy = math.min(x1, x2), math.min(y1, y2)
-      local sw, sh = math.abs(x2 - x1), math.abs(y2 - y1)
-      love.graphics.setScissor(sx, sy, sw, sh)
+      local sw, sh = math.max(0, math.abs(x2 - x1)), math.max(0, math.abs(y2 - y1))
+      if prevx then
+        local ix = math.max(prevx, sx)
+        local iy = math.max(prevy, sy)
+        local ir = math.min(prevx + prevw, sx + sw)
+        local ib = math.min(prevy + prevh, sy + sh)
+        if ir > ix and ib > iy then
+          love.graphics.setScissor(ix, iy, ir - ix, ib - iy)
+        else
+          love.graphics.setScissor(sx, sy, 0, 0)
+        end
+      else
+        love.graphics.setScissor(sx, sy, sw, sh)
+      end
 
       -- Draw each child with adjusted position for scrolling
       love.graphics.push()
@@ -137,7 +150,11 @@ return function(props)
       end
       love.graphics.pop()
 
-      love.graphics.setScissor(prevx, prevy, prevw, prevh)
+      if prevx then
+        love.graphics.setScissor(prevx, prevy, prevw, prevh)
+      else
+        love.graphics.setScissor()
+      end
 
       -- Draw the scroll bar
       love.graphics.push()
@@ -149,7 +166,7 @@ return function(props)
       -- Smoothly interpolate scroll position toward target
       local prevY = self.scrollY
       self.scrollY = self.scrollY + (self.targetScrollY - self.scrollY) * 15 * dt
-      self.scrollVelocity = (self.scrollY - prevY) / dt
+      self.scrollVelocity = (dt and dt > 0) and ((self.scrollY - prevY) / dt) or 0
       
       local targetBulge = math.min(1.0, math.abs(self.scrollVelocity) / 1000)
       self.scrollbarBulge = (self.scrollbarBulge or 0) + (targetBulge - (self.scrollbarBulge or 0)) * 10 * dt

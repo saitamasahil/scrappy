@@ -2,6 +2,7 @@ local component = require('lib.gui.badr')
 local icon      = require('lib.gui.icon')
 local configs   = require('helpers.config')
 local sound     = require('lib.sound')
+local utils     = require('helpers.utils')
 
 return function(props)
   local theme = configs.theme
@@ -10,7 +11,7 @@ return function(props)
     horizontal = ((props.leftPadding or 8) + (props.rightPadding or 8)) * (_G.scale or 1),
     vertical = ((props.topPadding or 8) + (props.bottomPadding or 8)) * (_G.scale or 1)
   }
-  local text = props.text or ""
+  local text = utils.sanitize_utf8(props.text or "")
   local t = love.graphics.newText(font, text)
   local labelWidth, labelHeight = t:getWidth(), t:getHeight()
 
@@ -108,8 +109,9 @@ return function(props)
       local textColor = self.textColor or theme:read_color("checkbox", "CHECKBOX_TEXT", "#dfe6e9")
 
       -- Refresh text object if it changed
-      if self.text ~= text then
-        text = self.text
+      local sanitized_text = utils.sanitize_utf8(self.text)
+      if sanitized_text ~= text then
+        text = sanitized_text
         t = love.graphics.newText(font, text)
         labelWidth, labelHeight = t:getWidth(), t:getHeight()
       end

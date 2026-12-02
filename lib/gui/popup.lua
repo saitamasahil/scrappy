@@ -1,6 +1,7 @@
 local component = require("lib.gui.badr")
 local label     = require("lib.gui.label")
 local configs   = require("helpers.config")
+local utils     = require("helpers.utils")
 
 local function popup(props)
   local theme = configs.theme
@@ -39,6 +40,7 @@ local function popup(props)
       love.graphics.origin()
 
       local content_width, content_height, wrappedText
+      local content_text = utils.sanitize_utf8(self.content)
       local margin = 20 * (_G.scale or 1)
 
       if #self.children > 0 then
@@ -46,8 +48,9 @@ local function popup(props)
         content_height = math.min(self.children[1].height + self.padding * 2, screenHeight)
       else
         content_width = math.min(self.width, screenWidth - margin)
-        _, wrappedText = self._font:getWrap(self.content, content_width - (20 * (_G.scale or 1)))
-        content_height = self._font:getHeight() * #wrappedText + (20 * (_G.scale or 1))
+        local _
+        _, wrappedText = self._font:getWrap(content_text, math.max(1, content_width - (20 * (_G.scale or 1))))
+        content_height = self._font:getHeight() * math.max(1, #wrappedText) + (20 * (_G.scale or 1))
       end
 
       local center_width = (screenWidth - content_width) / 2
@@ -87,12 +90,13 @@ local function popup(props)
         love.graphics.rectangle("fill", 0, 0, content_width, content_height)
 
         -- Clip child rendering to the popup box using scissor in screen coordinates
+        local prev_sx, prev_sy, prev_sw, prev_sh = love.graphics.getScissor()
         local bx1, by1 = love.graphics.transformPoint(0, 0)
         local bx2, by2 = love.graphics.transformPoint(content_width, content_height)
         local clip_x = math.min(bx1, bx2)
         local clip_y = math.min(by1, by2)
-        local clip_w = math.abs(bx2 - bx1)
-        local clip_h = math.abs(by2 - by1)
+        local clip_w = math.max(0, math.abs(bx2 - bx1))
+        local clip_h = math.max(0, math.abs(by2 - by1))
         love.graphics.setScissor(clip_x, clip_y, clip_w, clip_h)
 
         local textColor = configs.theme:read_color("label", "LABEL_TEXT", "#dfe6e9")
@@ -100,7 +104,11 @@ local function popup(props)
         love.graphics.translate(self.padding, self.padding)
         child:draw()
 
-        love.graphics.setScissor()
+        if prev_sx then
+          love.graphics.setScissor(prev_sx, prev_sy, prev_sw, prev_sh)
+        else
+          love.graphics.setScissor()
+        end
         love.graphics.pop()
       else
         love.graphics.push()
@@ -110,7 +118,7 @@ local function popup(props)
         love.graphics.rectangle("fill", 0, 0, content_width, content_height)
         local textColor = configs.theme:read_color("label", "LABEL_TEXT", "#dfe6e9")
         love.graphics.setColor(textColor)
-        love.graphics.printf(self.content, 10 * (_G.scale or 1), 5 * (_G.scale or 1), content_width - (20 * (_G.scale or 1)), "left")
+        love.graphics.printf(content_text, 10 * (_G.scale or 1), 5 * (_G.scale or 1), math.max(1, content_width - (20 * (_G.scale or 1))), "left")
         love.graphics.pop()
       end
 

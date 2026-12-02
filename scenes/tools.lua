@@ -20,10 +20,9 @@ local virtual_keyboard = require 'lib.gui.virtual_keyboard'
 local icon_input = require 'helpers.input'
 
 -- Load button icons
-local button_a_icon = love.graphics.newImage("assets/inputs/switch_button_a.png")
-local button_b_icon = love.graphics.newImage("assets/inputs/switch_button_b.png")
-local dpad_v_icon = love.graphics.newImage("assets/inputs/switch_dpad_vertical_outline.png")
-local dpad_h_icon = love.graphics.newImage("assets/inputs/switch_dpad_horizontal_outline.png")
+local button_a_icon, button_b_icon
+pcall(function() button_a_icon = love.graphics.newImage("assets/inputs/switch_button_a.png") end)
+pcall(function() button_b_icon = love.graphics.newImage("assets/inputs/switch_button_b.png") end)
 
 
 local tools = {}
@@ -523,12 +522,13 @@ dispatch_info = function(title, content)
         command_output = "" -- Reset command output buffer on new title
         if scraping_log then scraping_log.text = "" end
     end
-    if content then
+    if content ~= nil then
+        local text = tostring(content)
         if scraping_log then
             if scraping_log.text == "" then
-                scraping_log.text = content
+                scraping_log.text = text
             else
-                scraping_log.text = scraping_log.text .. "\n" .. content
+                scraping_log.text = scraping_log.text .. "\n" .. text
             end
         end
     end
@@ -639,7 +639,9 @@ local function on_update_press()
     for src, dest in utils.orderedPairs(platforms or {}) do
         if dest ~= "unmapped" then
             local platform_path = user_config:get_platform_path(src)
-            skyscraper.fetch_artwork(platform_path, src, dest)
+            if platform_path and platform_path ~= "" then
+                skyscraper.fetch_artwork(platform_path, src, dest)
+            end
         end
     end
 end
@@ -670,9 +672,11 @@ local function on_import_press()
     for _, folder in ipairs(lookup_folders) do
         for src, dest in utils.orderedPairs(platforms or {}) do
             if folder == dest then
-                any_match = true
                 local platform_path = user_config:get_platform_path(src)
-                skyscraper.custom_import(platform_path, dest)
+                if platform_path and platform_path ~= "" then
+                    any_match = true
+                    skyscraper.custom_import(platform_path, dest)
+                end
             end
         end
     end
@@ -2272,9 +2276,11 @@ function tools:update(dt)
                         end
 
                         local platform_path = user_config:get_platform_path(input_folder)
-                        local xml = data.xml or "box2d"
-                        -- Trigger regeneration with refresh and specified template
-                        skyscraper.update_artwork(platform_path, data.rom, input_folder, data.platform, xml) 
+                        if platform_path and platform_path ~= "" then
+                            local xml = data.xml or "box2d"
+                            -- Trigger regeneration with refresh and specified template
+                            skyscraper.update_artwork(platform_path, data.rom, input_folder, data.platform, xml)
+                        end 
                     end
                 end
             end
@@ -3307,19 +3313,15 @@ function tools:keypressed(key)
     end
 
     menu:keypressed(key)
-    if key == "escape" then
-        if info_window.visible then
-            -- Already handled above
+    if key == "escape" and not info_window.visible then
+        if artwork_manager_running or template_maker_running then
+            local server_names = {}
+            if artwork_manager_running then table.insert(server_names, "Artwork Manager") end
+            if template_maker_running then table.insert(server_names, "Template Maker") end
+            dispatch_info("Servers still running!",
+                table.concat(server_names, " & ") .. " is still running.\nPlease stop it before exiting Advanced Tools.")
         else
-            if artwork_manager_running or template_maker_running then
-                local server_names = {}
-                if artwork_manager_running then table.insert(server_names, "Artwork Manager") end
-                if template_maker_running then table.insert(server_names, "Template Maker") end
-                dispatch_info("Servers still running!",
-                    table.concat(server_names, " & ") .. " is still running.\nPlease stop it before exiting Advanced Tools.")
-            else
-                scenes:pop()
-            end
+            scenes:pop()
         end
     end
 end

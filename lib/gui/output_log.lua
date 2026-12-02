@@ -1,4 +1,5 @@
 local component = require("lib.gui.badr")
+local utils     = require("helpers.utils")
 
 return function(props)
   local font = props.font or love.graphics.getFont()
@@ -24,9 +25,10 @@ return function(props)
 
       local usable = self.width - padding * 2
 
+      local sanitized_text = utils.sanitize_utf8(self.text)
       -- Update scroll state for each currently visible line
       local active_keys = {}
-      for s in self.text:gmatch("[^\r\n]+") do
+      for s in sanitized_text:gmatch("[^\r\n]+") do
         active_keys[s] = true
         local lw = self.font:getWidth(s)
         if lw > usable then
@@ -84,7 +86,7 @@ return function(props)
 
       -- Split the text into lines
       local lines = {}
-      for s in self.text:gmatch("[^\r\n]+") do
+      for s in utils.sanitize_utf8(self.text):gmatch("[^\r\n]+") do
         table.insert(lines, s)
       end
 

@@ -29,6 +29,7 @@ local skyscraper_config = configs.skyscraper_config
 local theme = configs.theme
 
 local last_selected_platform = nil
+local last_dest_platform = nil
 local last_selected_rom = nil
 local active_column = 1 -- 1 for platforms, 2 for ROMs
 local show_missing_only = false
@@ -52,6 +53,7 @@ local state = {
 }
 
 local pending_rom_load = nil
+local load_rom_buttons
 
 -- Virtual keyboard for refine search
 local vk = nil
@@ -148,6 +150,10 @@ local function on_refine_search_done(query, target)
     skyscraper.set_alias(base_name, query)
 
     local rom_path = user_config:get_platform_path(last_selected_platform)
+    if not rom_path or rom_path == "" then
+        log.write("[single_scrape] Refine search failed: missing platform path")
+        return
+    end
 
     log.write(string.format("[single_scrape] Retrying scrape with query: %s", query))
 
@@ -447,11 +453,18 @@ local function toggle_info()
     info_window.visible = not info_window.visible
 end
 local function dispatch_info(title, content)
-    info_window.title = title
-    info_window.content = content
+    info_window.title = title or "Info"
+    info_window.content = content ~= nil and tostring(content) or ""
 end
 
 local function on_select_platform(platform)
+    if pending_rom_load and pending_rom_load.src == platform then
+        load_rom_buttons(pending_rom_load.src, pending_rom_load.dest)
+        pending_rom_load = nil
+    end
+    if not rom_list or not rom_list.children or #rom_list.children == 0 then
+        return
+    end
     last_selected_platform = platform
     active_column = 2
     for _, item in ipairs(platform_list.children) do
@@ -464,7 +477,12 @@ end
 local function on_rom_press(rom)
     last_selected_rom = rom
     local rom_path = user_config:get_platform_path(last_selected_platform)
-    local platforms = user_config:get().platforms
+    local platforms = user_config:get().platforms or {}
+    if not rom_path or rom_path == "" then
+        dispatch_info("Error", "Selected platform ROM path could not be resolved.")
+        toggle_info()
+        return
+    end
 
     -- Check if offline mode is enabled - single scrape always fetches new data
     local offline_mode = (user_config:read("main", "offlineMode") == "1")
@@ -576,7 +594,7 @@ local function on_return()
     end
 end
 
-local function load_rom_buttons(src_platform, dest_platform)
+load_rom_buttons = function(src_platform, dest_platform)
     -- If focus is currently inside the rom_list, we should back it out 
     -- before clearing children to avoid 'ghost' focus state.
     if menu then
@@ -601,7 +619,10 @@ local function load_rom_buttons(src_platform, dest_platform)
     end
 
     local platform_path = user_config:get_platform_path(src_platform)
-    local roms = nativefs.getDirectoryItems(platform_path)
+    if not platform_path or platform_path == "" then
+        return
+    end
+    local roms = nativefs.getDirectoryItems(platform_path) or {}
 
     for _, rom in ipairs(roms) do
         local file_path = string.format("%s/%s", platform_path, rom)
@@ -774,7 +795,7 @@ local function process_fetched_game()
             cache_path = WORK_DIR .. "/data/cache"
         end
         local script_path = WORK_DIR .. "/scripts/clear_local_cache.py"
-        if nativefs.getInfo(script_path) then
+        if last_selected_rom and nativefs.getInfo(script_path) then
             local rom_escaped = last_selected_rom:gsub('\\', '\\\\'):gsub('"', '\\"')
             os.execute(string.format('python3 "%s" --cache "%s" --platform "%s" --rom "%s" 2>/dev/null',
                 script_path, cache_path, t.platform, rom_escaped))
@@ -793,6 +814,14 @@ local function process_fetched_game()
 
         local rom_path = user_config:get_platform_path(last_selected_platform)
         local artwork_name = artwork.get_artwork_name()
+        if not rom_path or not last_selected_rom or not artwork_name then
+            state.scraping = false
+            state.generate_stage = false
+            scraping_window.visible = false
+            dispatch_info("Error", "Missing ROM path or artwork template for generation.")
+            toggle_info()
+            return
+        end
         skyscraper.update_artwork(rom_path, last_selected_rom, t.input_folder, t.platform, artwork_name)
     end
 end
@@ -886,6 +915,7 @@ function single_scrape:load()
     log.write("[single_scrape] Loaded - threads restarted")
 
     last_selected_platform = nil
+    last_dest_platform = nil
     last_selected_rom = nil
     active_column = 1
     -- Restore persisted setting

@@ -1,6 +1,7 @@
 local component = require("lib.gui.badr")
 local icon      = require("lib.gui.icon")
 local theme     = require("helpers.config").theme
+local utils     = require("helpers.utils")
 
 return function(props)
   local font = props.font or love.graphics.getFont()
@@ -21,7 +22,9 @@ return function(props)
   local spacerWidth = font:getWidth(spacer) -- Width of the spacer
 
   -- Support dynamic button text function
-  local get_text = (type(props.text) == "function") and props.text or function() return props.text or "" end
+  local get_text = (type(props.text) == "function")
+    and function() return utils.sanitize_utf8(props.text()) end
+    or function() return utils.sanitize_utf8(props.text or "") end
 
   return component {
     text = get_text(),

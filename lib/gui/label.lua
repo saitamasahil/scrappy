@@ -1,6 +1,7 @@
 local component = require("lib.gui.badr")
 local icon      = require("lib.gui.icon")
 local configs   = require("helpers.config")
+local utils     = require("helpers.utils")
 
 local icon_to_event = {
   ["button_a"] = "return",
@@ -19,7 +20,7 @@ local function label(props)
   local padding = (props.iconPadding or 4) * (_G.scale or 1)
   -- Support dynamic labels: if props.text is a function, call it on draw; otherwise use self.text
   local get_text = (type(props.text) == "function") and props.text or nil
-  local initial_text = (get_text and get_text()) or (props.text or "")
+  local initial_text = utils.sanitize_utf8((get_text and get_text()) or (props.text or ""))
   local textWidth = _font:getWidth(initial_text)
   local textHeight = _font:getHeight()
   local totalWidth = textWidth
@@ -144,7 +145,7 @@ local function label(props)
       -- Draw the label text
       local c = color or configs.theme:read_color("label", "LABEL_TEXT", "#dfe6e9")
       love.graphics.setColor(c)
-      local txt = (self.get_text and self.get_text()) or self.text or ""
+      local txt = utils.sanitize_utf8((self.get_text and self.get_text()) or self.text or "")
       
       local available_width = nil
       if self.max_width then
@@ -215,7 +216,7 @@ local function label(props)
           if self.icon then
               icx = self.x + iconSize / 2
           else
-              local txt = (self.get_text and self.get_text()) or self.text or ""
+              local txt = utils.sanitize_utf8((self.get_text and self.get_text()) or self.text or "")
               local tw = self.font:getWidth(txt)
               icx = self.x + tw / 2
           end

@@ -1,6 +1,7 @@
 local component = require('lib.gui.badr')
 local icon      = require("lib.gui.icon")
 local configs   = require('helpers.config')
+local utils     = require('helpers.utils')
 
 return function(props)
   local theme = configs.theme
@@ -72,7 +73,7 @@ return function(props)
       end
 
       -- Update width if necessary
-      if self.width == 0 then
+      if self.width == 0 and self.parent then
         self.width = self.parent.width
       end
       -- Update focus state
@@ -109,9 +110,9 @@ return function(props)
 
       -- Resolve text if it's a function
       if type(self.text) == "function" then
-        self.displayText = self.text()
+        self.displayText = utils.sanitize_utf8(self.text())
       else
-        self.displayText = self.text or ""
+        self.displayText = utils.sanitize_utf8(self.text or "")
       end
 
       local contentWidth = self.width - iconSize - padding.horizontal
@@ -153,9 +154,9 @@ return function(props)
       local displayText = self.displayText
       if not displayText then
         if type(self.text) == "function" then
-            displayText = self.text()
+            displayText = utils.sanitize_utf8(self.text())
         else
-            displayText = self.text or ""
+            displayText = utils.sanitize_utf8(self.text or "")
         end
       end
 

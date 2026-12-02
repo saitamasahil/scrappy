@@ -716,12 +716,18 @@ end
 -- Uses stored root from [platformRoots] if available for dual-SD support,
 -- Falling back to primary get_paths result for backward compatibility
 function user_config:get_platform_path(platform_relative)
+    if not platform_relative or platform_relative == "" then
+        return nil
+    end
     local stored_root = self:read("platformRoots", platform_relative)
-    if stored_root then
+    if stored_root and stored_root ~= "" then
         return string.format("%s/%s", stored_root, platform_relative)
     end
     -- Fallback: old single-SD behaviour
     local rom_path, _ = self:get_paths()
+    if not rom_path or rom_path == "" then
+        return nil
+    end
     return string.format("%s/%s", rom_path, platform_relative)
 end
 function user_config:fill_selected_platforms()
@@ -1115,7 +1121,7 @@ function theme:read_color(section, key, fallback)
     local color = self:read(section, key)
     local result
     if not color then
-        result = utils.hex(fallback)
+        result = utils.hex(fallback or "#000000")
     else
         result = utils.hex_v(color)
     end

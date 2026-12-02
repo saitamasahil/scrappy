@@ -14,7 +14,8 @@ local menu, footer, scroller
 local section_ids = { "section_info", "section_credits", "section_tech", "section_support" }
 
 -- Load the QR code image once
-local qr_image = love.graphics.newImage("assets/kofi_qr.png")
+local qr_image = nil
+pcall(function() qr_image = love.graphics.newImage("assets/kofi_qr.png") end)
 
 -- Creates a focusable section card with a header and multiple lines.
 -- No visual focus highlight — acts like a page section.

@@ -329,24 +329,26 @@ function artwork.get_video_target()
 end
 
 local function find_cache_id(cache_folder, pea_key, game)
+    if not game or game == "" then return nil end
     local quickid_path = string.format("%s/%s/quickid.xml", cache_folder, pea_key)
     local quickid = nativefs.read(quickid_path)
     if not quickid then return nil end
 
+    local game_lower = game:lower()
+    local match_str = "/" .. game_lower
     for _, line in ipairs(utils.split(quickid, "\n")) do
         if line:find("<quickid%s") then
             local filepath = line:match('filepath="([^"]+)"')
             if filepath then
-                local filename = filepath:match("([^/]+)$")
+                local decoded_path = xml_decode(filepath)
+                local filename = decoded_path:match("([^/]+)$")
                 local id = line:match('id="([^"]+)"')
                 if filename and id then
-                    local decoded_name = xml_decode(filename)
-                    local base_name = decoded_name:match("^(.+)%.[^.]+$") or decoded_name
-                    local fp_lower = filepath:lower()
-                    local match_str = "/" .. game:lower()
+                    local base_name = filename:match("^(.+)%.[^.]+$") or filename
+                    local fp_lower = decoded_path:lower()
                     local fp_no_ext = fp_lower:gsub("%.%w+$", "")
-                    if fp_no_ext:find(match_str, 1, true) or base_name:lower() == game:lower() then
-                        return id
+                    if fp_no_ext:sub(-#match_str) == match_str or base_name:lower() == game_lower then
+                        return xml_decode(id)
                     end
                 end
             end
@@ -658,6 +660,9 @@ function artwork.copy_grid_from_cache(platform, game, copy_path)
 end
 
 function artwork.copy_to_catalogue(platform, game)
+    if not platform or not game or game == "" then
+        return
+    end
     log.write(string.format("Copying artwork for %s: %s", platform, game))
     local _, output_path = skyscraper_config:get_paths()
     local _, catalogue_path = user_config:get_paths()

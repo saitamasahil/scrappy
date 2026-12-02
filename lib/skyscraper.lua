@@ -219,7 +219,12 @@ function skyscraper.init(config_path, binary)
     -- Load peas.json file
     local peas_file = nativefs.read(string.format("%s/static/.skyscraper/peas.json", WORK_DIR))
     if peas_file then
-        skyscraper.peas_json = json.decode(peas_file)
+        local ok, decoded = pcall(json.decode, peas_file)
+        if ok then
+            skyscraper.peas_json = decoded
+        else
+            log.write("Failed to decode peas.json file: " .. tostring(decoded))
+        end
     else
         log.write("Unable to load peas.json file")
     end

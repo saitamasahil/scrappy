@@ -61,7 +61,10 @@ function showcase:load_image(index)
             path = WORK_DIR .. "/showcase/showcase" .. index .. ".png"
         end
         if love.filesystem.getInfo(path) then
-            images[index] = love.graphics.newImage(path)
+            local ok, img = pcall(love.graphics.newImage, path)
+            if ok and img then
+                images[index] = img
+            end
         end
     end
 end

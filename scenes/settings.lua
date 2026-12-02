@@ -25,7 +25,7 @@ local vk_password_font = love.graphics.newFont(_G.MAIN_FONT_PATH or 18, 18)
 
 local settings          = {}
 
-local menu, footer, scroller, checkboxes
+local menu, footer, scroller, checkboxes, content, vk
 local info_window
 
 local all_check         = true
@@ -125,7 +125,7 @@ end
 
 
 local function on_change_platform(platform)
-  local selected_platforms = user_config:get().platformsSelected
+  local selected_platforms = user_config:get().platformsSelected or {}
   local checked = tonumber(selected_platforms[platform]) == 1
   user_config:insert("platformsSelected", platform, checked and "0" or "1")
   user_config:save()
@@ -143,7 +143,7 @@ local function update_checkboxes()
   checkboxes.children = {}
 
   local platforms = user_config:get().platforms
-  local selected_platforms = user_config:get().platformsSelected
+  local selected_platforms = user_config:get().platformsSelected or {}
   local gap = checkboxes.gap or 0
   local current_y = checkboxes.y
   local max_w = checkboxes.width or (w_width - 20)
@@ -179,10 +179,10 @@ end
 
 local function dispatch_info(title, content_text)
   if not info_window then return end
-  info_window.title = title
+  info_window.title = title or "Info"
   local log_comp = info_window ^ "scraping_log"
   if log_comp then
-    log_comp.text = content_text
+    log_comp.text = content_text ~= nil and tostring(content_text) or ""
   end
   info_window.visible = true
   info_window.fade = 0 -- Reset fade for zoom animation
@@ -207,7 +207,7 @@ end
 
 local on_check_all_press = function()
   local selected_platforms = user_config:get().platformsSelected
-  for platform, _ in pairs(selected_platforms) do
+  for platform, _ in pairs(selected_platforms or {}) do
     user_config:insert("platformsSelected", platform, all_check and "0" or "1")
   end
   all_check = not all_check
