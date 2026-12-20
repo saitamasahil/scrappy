@@ -14,6 +14,20 @@ local function is_offline_mode()
     return (user_config:read("main", "offlineMode") == "1")
 end
 
+-- Helper to read configured fetch DB auto-save batch size from disk
+local function get_fetch_batch_size()
+    pcall(user_config.load, user_config)
+    local raw = user_config:read("main", "fetchBatchSize")
+    local val = tonumber(raw or "")
+    if not val then
+        return 6
+    end
+    if val < 0 then
+        return 0
+    end
+    return math.floor(val)
+end
+
 local function log_version(output)
     if not output then
         log.write("Failed to run Skyscraper")
@@ -46,7 +60,7 @@ local function emit_ready(game, platform, input_folder, skipped)
     })
 end
 
-local function run_fetch_command(cmd, current_platform, input_folder, op, game_override, idx, total_games)
+local function run_fetch_command(cmd, current_platform, input_folder, op, game_override, batch_offset, batch_count, total_games)
     local stderr_to_stdout = " 2>&1"
     local output = io.popen("nice -n 19 " .. cmd .. stderr_to_stdout)
     if not output then
@@ -104,24 +118,37 @@ local function run_fetch_command(cmd, current_platform, input_folder, op, game_o
 
         line = utils.strip_ansi_colors(line)
 
-        -- If running in per-game incremental mode, adjust #1/1 to true total progress #idx/total_games
-        if total_games and total_games > 1 and line:find("#1/1") then
-            line = line:gsub("#1/1", string.format("#%d/%d", idx, total_games))
+        -- Adjust per-batch #cur/batch_count progress to global #idx/total_games progress
+        if total_games and batch_count and total_games > batch_count then
+            line = line:gsub("^(%s*)#(%d+)/(%d+)", function(ws, cur_str, tot_str)
+                local cur_num = tonumber(cur_str)
+                local tot_num = tonumber(tot_str)
+                if cur_num and tot_num and tot_num >= 1 and tot_num <= batch_count and cur_num >= 0 and cur_num <= tot_num then
+                    local adjusted = math.min(total_games, (batch_offset or 0) + cur_num)
+                    return string.format("%s#%d/%d", ws, adjusted, total_games)
+                end
+                return ws .. "#" .. cur_str .. "/" .. tot_str
+            end)
         end
 
-        -- Filter repetitive startup/shutdown boilerplate logs in incremental multi-game mode
+        -- Filter repetitive startup/shutdown boilerplate logs in multi-batch mode
         local is_boilerplate = false
         if total_games and total_games > 1 then
-            if idx > 1 and (
+            local offset = batch_offset or 0
+            local batch_end = offset + (batch_count or 1)
+            if offset > 0 and (
                 line:find("Running Skyscraper") or
                 line:find("Fetching limits for user") or
+                line:find("Setting threads to") or
+                line:find("Adjusting to .* threads") or
+                line:find("Forcing .* thread") or
                 line:find("Looking for optional") or
                 line:find("Starting scraping run") or
                 line:find("Sit back, relax")
             ) then
                 is_boilerplate = true
             end
-            if idx < total_games and (
+            if batch_end < total_games and (
                 line:find("Resource gathering run completed") or
                 line:find("And here are some neat stats") or
                 line:find("Total completion time") or
@@ -146,6 +173,10 @@ local function run_fetch_command(cmd, current_platform, input_folder, op, game_o
         end
 
         local res, error, skipped, rtype = parser.parse(line)
+        if res == nil and (error == nil or error == "") and line:match("^%s*#%d+/%d+") then
+            res = line
+            rtype = "log"
+        end
         if res ~= nil or error then
             parsed = true
         end
@@ -272,14 +303,28 @@ while true do
             end
 
             local aborted = false
+            local batch_size = get_fetch_batch_size()
 
-            if #rom_list > 1 then
-                log.write(string.format("[fetch] Auto-saving DB per game for %d games in platform '%s'", #rom_list, current_platform or "none"))
-                local temp_single_include = "/tmp/scrappy_fetch_single_game.txt"
+            if #rom_list > 1 and batch_size >= 1 and batch_size < #rom_list then
+                local total_batches = math.ceil(#rom_list / batch_size)
+                if batch_size == 1 then
+                    log.write(string.format("[fetch] Auto-saving DB per game for %d games in platform '%s'", #rom_list, current_platform or "none"))
+                else
+                    log.write(string.format("[fetch] Fetching %d games in %d batches of up to %d for platform '%s'",
+                        #rom_list, total_batches, batch_size, current_platform or "none"))
+                end
+
+                local temp_batch_include = "/tmp/scrappy_fetch_batch.txt"
                 local all_completed = true
+                local batch_idx = 0
 
-                for idx, single_rom in ipairs(rom_list) do
-                    -- Abort check before starting each game
+                for start_idx = 1, #rom_list, batch_size do
+                    batch_idx = batch_idx + 1
+                    local end_idx = math.min(start_idx + batch_size - 1, #rom_list)
+                    local batch_count = end_idx - start_idx + 1
+                    local batch_offset = start_idx - 1
+
+                    -- Abort check before starting each batch
                     local abort_sig = channels.SKYSCRAPER_ABORT:pop()
                     if abort_sig and (abort_sig == true or abort_sig.abort) then
                         aborted = true
@@ -298,28 +343,54 @@ while true do
                         break
                     end
 
-                    -- Write single ROM to temporary include file
-                    local sf = io.open(temp_single_include, "w")
-                    if sf then
-                        sf:write(single_rom .. "\n")
-                        sf:close()
-                    end
-
-                    -- Replace includefrom parameter with the single-game include file
-                    local single_cmd = command:gsub('%-%-includefrom "[^"]+"', string.format('--includefrom "%s"', temp_single_include))
-
-                    local success, was_aborted, was_fatal, was_retriable = run_fetch_command(
-                        single_cmd, current_platform, input_folder, op, single_rom, idx, #rom_list
-                    )
-
-                    if was_aborted then
-                        aborted = true
+                    -- Write batch ROMs to temporary include file
+                    local bf, berr = io.open(temp_batch_include, "w")
+                    if not bf then
+                        log.write("[fetch] Failed to write batch include file: " .. tostring(berr))
+                        channels.SKYSCRAPER_OUTPUT:push({
+                            log = "[fetch] Failed to prepare fetch batch.",
+                            error = "Failed to write temporary fetch batch file",
+                            loading = false
+                        })
                         all_completed = false
                         break
                     end
+                    for i = start_idx, end_idx do
+                        bf:write(rom_list[i] .. "\n")
+                    end
+                    bf:close()
+
+                    -- Replace includefrom parameter with the batch include file
+                    local batch_cmd = command:gsub('%-%-includefrom "[^"]+"', function()
+                        return string.format('--includefrom "%s"', temp_batch_include)
+                    end)
+                    local game_override = (batch_count == 1) and rom_list[start_idx] or nil
+
+                    local _, was_aborted, was_fatal, was_retriable = run_fetch_command(
+                        batch_cmd, current_platform, input_folder, op, game_override, batch_offset, batch_count, #rom_list
+                    )
+
+                    if was_aborted or was_fatal or was_retriable then
+                        if was_aborted then
+                            aborted = true
+                        end
+                        all_completed = false
+                        break
+                    end
+
+                    if end_idx < #rom_list then
+                        local save_msg = string.format("[fetch] Auto-saved DB cache (%d/%d games)", end_idx, #rom_list)
+                        log.write(save_msg, "skyscraper")
+                        channels.SKYSCRAPER_OUTPUT:push({
+                            log = save_msg
+                        })
+                    end
                 end
 
-                pcall(os.remove, temp_single_include)
+                pcall(os.remove, temp_batch_include)
+                if include_file and include_file:match("^/tmp/scrappy_fetch_") then
+                    pcall(os.remove, include_file)
+                end
 
                 if current_platform and not aborted and all_completed then
                     channels.SKYSCRAPER_OUTPUT:push({
@@ -327,12 +398,24 @@ while true do
                     })
                 end
             else
-                -- Single game or non-includefrom command: run directly
-                local success, was_aborted, was_fatal, was_retriable = run_fetch_command(
-                    command, current_platform, input_folder, op, input_data.game, 1, 1
+                -- Single batch, single game, or full-folder command: run directly
+                if #rom_list > 1 then
+                    log.write(string.format("[fetch] Running single pass for %d games in platform '%s' (batch size: %d)",
+                        #rom_list, current_platform or "none", batch_size))
+                end
+                local game_override = (#rom_list == 1) and rom_list[1] or input_data.game
+                local batch_count = (#rom_list > 0) and #rom_list or 1
+                local total_games = (#rom_list > 0) and #rom_list or 1
+
+                local _, was_aborted, was_fatal, was_retriable = run_fetch_command(
+                    command, current_platform, input_folder, op, game_override, 0, batch_count, total_games
                 )
 
-                if current_platform and not was_aborted and not was_fatal then
+                if include_file and include_file:match("^/tmp/scrappy_fetch_") then
+                    pcall(os.remove, include_file)
+                end
+
+                if current_platform and not was_aborted and not was_fatal and not was_retriable then
                     channels.SKYSCRAPER_OUTPUT:push({
                         log = string.format("[fetch] Platform %s completed", current_platform)
                     })

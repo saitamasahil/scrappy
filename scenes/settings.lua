@@ -122,6 +122,37 @@ local function on_concurrent_change(_, idx)
   user_config:save()
 end
 
+local FETCH_BATCH_OPTIONS = {
+  { label = "Per game", value = "1" },
+  { label = "Every 6 games", value = "6" },
+  { label = "Every 10 games", value = "10" },
+  { label = "Every 25 games", value = "25" },
+  { label = "Every 50 games", value = "50" },
+  { label = "Every 100 games", value = "100" },
+  { label = "Full platform (End of run)", value = "0" },
+}
+
+local function get_fetch_batch_select_config()
+  local saved = tostring(user_config:read("main", "fetchBatchSize") or "6")
+  local labels = {}
+  local start_idx = 2
+  for i, opt in ipairs(FETCH_BATCH_OPTIONS) do
+    labels[i] = opt.label
+    if opt.value == saved then
+      start_idx = i
+    end
+  end
+  return labels, start_idx
+end
+
+local function on_fetch_batch_change(_, idx)
+  local opt = FETCH_BATCH_OPTIONS[idx]
+  if opt then
+    user_config:insert("main", "fetchBatchSize", opt.value)
+    user_config:save()
+  end
+end
+
 
 
 local function on_change_platform(platform)
@@ -343,6 +374,8 @@ function settings:load()
   local igdb_creds = configs.skyscraper_config:read("igdb", "userCreds")
   igdb_key_exists = (igdb_creds ~= nil and igdb_creds ~= "" and igdb_creds ~= '""')
 
+  local fetch_batch_labels, fetch_batch_start_idx = get_fetch_batch_select_config()
+
   -- Root container holds just the scroller; content lives inside scroller
   menu = component:root { column = true, gap = 10 * _G.scale }
   content = component { column = true, gap = 10 * _G.scale }
@@ -410,6 +443,13 @@ function settings:load()
         options = {"1", "2", "3", "4", "5", "6", "7", "8"},
         startIndex = tonumber(user_config:read("main", "concurrentGeneration") or "3"),
         onChange = on_concurrent_change
+      }
+      + label { text = 'Fetch DB auto-save batch size:', icon = "fetch" }
+      + select {
+        width = w_width - 20,
+        options = fetch_batch_labels,
+        startIndex = fetch_batch_start_idx,
+        onChange = on_fetch_batch_change
       }
       + label { text = 'Platforms', icon = "folder" }
       + (component { row = true, gap = 10 * _G.scale }

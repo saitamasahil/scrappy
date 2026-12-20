@@ -142,6 +142,9 @@ function user_config:fill_defaults()
     if not self:read("main", "videoTarget") then
         self:insert("main", "videoTarget", "preview")
     end
+    if not self:read("main", "fetchBatchSize") then
+        self:insert("main", "fetchBatchSize", "6")
+    end
     self:save()
 end
 

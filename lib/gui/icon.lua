@@ -65,6 +65,7 @@ local icon_paths = {
   manual       = "assets/icons/manual.png",
   video        = "assets/icons/video.png",
   video_source = "assets/icons/video_source.png",
+  fetch        = "assets/icons/fetch.png",
 }
 
 local icons = {}

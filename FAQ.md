@@ -20,6 +20,9 @@ Scraping consists of two sequential phases:
 Concurrent Artwork Generation:
 Scrappy leverages multi-threaded generation to build artwork faster. Setting this to 4 means the app will spin up 4 parallel threads to generate 4 game artworks simultaneously. For quad-core handhelds, a setting of 4 is highly recommended. While Scrappy runs background scraping tasks at a low CPU priority to keep the app perfectly smooth at any thread count, setting it higher than your hardware core count can add context-switching overhead and slow down generation.
 
+Fetch DB Auto-Save Batch Size:
+Controls how many ROMs are fetched per Skyscraper run before auto-saving the cache DB (default: 6 games). Multi-game batches keep all available ScreenScraper threads active at once while saving progress periodically. Smaller batches reduce potential data loss on interruption; 'Full platform' runs the whole platform in one pass for maximum speed, while 'Per game' runs one ROM at a time (1 thread).
+
 ### Scraping Modes
 - **Single Scrape**: Scrapes a single game at a time. Ideal for individual ROMs.
 - **Scrape All**: Processes the entire platform's game list, fetching and generating artwork for every ROM in sequence.
