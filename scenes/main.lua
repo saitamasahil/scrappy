@@ -509,6 +509,9 @@ local function scrape_platforms()
             local file_info = nativefs.getInfo(full_path)
             if file_info then
                 if file_info.type == "file" then
+                    if not user_config:rom_in_platform(src, file) then
+                        goto next_file
+                    end
                     -- Verify if extension matches peas file
                     if skyscraper.filename_matches_extension(file, dest) then
                         table.insert(roms, file)
@@ -517,8 +520,8 @@ local function scrape_platforms()
                             "Skipping file %s because it doesn't match any supported extensions for %s", file, dest))
                     end
                 elseif file_info.type == "directory" then
-                    -- Ignore hidden metadata folders
-                    if file:sub(1, 1) == "." then
+                    -- Ignore hidden metadata folders, and subfolders of per-ROM entries since they have their own
+                    if file:sub(1, 1) == "." or user_config:read("platformFolders", src) then
                         goto next_file
                     end
                     if dest == "pc" then

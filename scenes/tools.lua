@@ -1622,6 +1622,9 @@ local function open_platform_editor(is_refresh)
                         if user_config:get().platformRoots then
                             user_config:get().platformRoots[item.folder] = nil
                         end
+                        if user_config:get().platformFolders then
+                            user_config:get().platformFolders[item.folder] = nil
+                        end
                         user_config:save()
                         sound.play("nav_confirm")
                         dispatch_info("Deleted", "Removed mapping for: " .. item.folder)
