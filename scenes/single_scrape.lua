@@ -632,7 +632,7 @@ load_rom_buttons = function(src_platform, dest_platform)
             goto continue
         end
 
-        if file_info.type == "file" then
+        if file_info.type == "file" and user_config:rom_in_platform(src_platform, rom) then
             local indicator_code, is_missing = get_rom_media_status(dest_platform, rom)
             if show_missing_only and not is_missing then
                 goto continue

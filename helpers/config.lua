@@ -5,6 +5,53 @@ local nativefs = require("lib.nativefs")
 local muos = require("helpers.muos")
 local utils = require("helpers.utils")
 
+-- Folder value for ROMs loose in the ROMS root, since ini values cannot be empty
+local ROOT_FOLDER = "."
+local MEDIA_PLAYER_SYSTEM = "Media Player"
+
+local function read_lines(path)
+    local content = nativefs.read(path)
+    if not content then
+        return nil
+    end
+    local lines = {}
+    for line in content:gmatch("[^\r\n]+") do
+        table.insert(lines, line)
+    end
+    return lines
+end
+
+local function content_cfg_path(folder, name)
+    if folder == ROOT_FOLDER then
+        return string.format("%s/%s.cfg", muos.CORE_DIR, name)
+    end
+    return string.format("%s/%s/%s.cfg", muos.CORE_DIR, folder, name)
+end
+
+-- System from a folder's core.cfg (core, system, catalogue, ...)
+local function folder_system(folder)
+    local lines = read_lines(content_cfg_path(folder, "core"))
+    return lines and lines[2]
+end
+
+-- muOS also assigns cores per ROM, in a cfg named after the ROM (name, core, system, catalogue, ...)
+-- that overrides its folder's core.cfg. Loose ROMs in ROMS only have these. Returns the platform such
+-- a ROM moves to, "unmapped" when Skyscraper has no platform for its system, or nil if it follows its folder.
+local function reassigned_platform(folder, folder_sys, file)
+    local lines = read_lines(content_cfg_path(folder, file:match("^(.+)%.[^.]+$") or file))
+    local system = lines and lines[3]
+    if not system or system == folder_sys then
+        return nil
+    end
+    local platform = muos.assignment[system]
+    if platform == "coleco_" then
+        -- One core runs several systems, so tell them apart by extension
+        local ext = (file:match("%.([^.]+)$") or ""):lower()
+        platform = ({ gg = "gamegear", col = "coleco", sg = "sg-1000" })[ext] or "mastersystem"
+    end
+    return platform or "unmapped"
+end
+
 local config = {}
 config.__index = config
 
@@ -311,10 +358,13 @@ function user_config:load_platforms()
                 -- Construct the relative path for the current directory
                 local current_relative_path = relative_path and (relative_path .. "/" .. item) or item
 
-                -- Recursively collect platforms from subdirectories
-                local sub_platforms = scan_directories(item_path, current_relative_path)
-                for _, sub_platform in ipairs(sub_platforms) do
-                    table.insert(platforms, sub_platform)
+                -- Folders muOS plays with its Media Player hold music or video, not games, and can be huge
+                if folder_system(current_relative_path) ~= MEDIA_PLAYER_SYSTEM then
+                    -- Recursively collect platforms from subdirectories
+                    local sub_platforms = scan_directories(item_path, current_relative_path)
+                    for _, sub_platform in ipairs(sub_platforms) do
+                        table.insert(platforms, sub_platform)
+                    end
                 end
             elseif file_info and file_info.type == "file" then
                 contains_files = true
@@ -353,13 +403,9 @@ function user_config:load_platforms()
         return platform_to_root[item] or rom_path
     end
 
-    if not platforms or next(platforms) == nil then
-        log.write("No platforms found")
-        return
-    end
-
     ini.deleteSection(self.values, "platforms")
     ini.deleteSection(self.values, "platformsSelected")
+    ini.deleteSection(self.values, "platformFolders")
 
     local inserted = {}
     for _, item in ipairs(platforms) do
@@ -711,6 +757,35 @@ function user_config:load_platforms()
         end
     end
 
+    -- ROMs assigned apart from their folder, including loose ROMs in ROMS, get one entry per folder
+    -- and platform; platformFolders maps such an entry to the folder it scrapes
+    local sources = {}
+    for _, roms_root in ipairs(all_rom_paths) do
+        table.insert(sources, { folder = ROOT_FOLDER, root = roms_root })
+    end
+    for _, item in ipairs(platforms) do
+        table.insert(sources, { folder = item, root = get_rom_path_for(item) })
+    end
+    for _, source in ipairs(sources) do
+        local path = source.folder == ROOT_FOLDER and source.root or string.format("%s/%s", source.root, source.folder)
+        local folder_sys = folder_system(source.folder)
+        for _, file in ipairs(nativefs.getDirectoryItems(path) or {}) do
+            local file_info = file:sub(1, 1) ~= "." and nativefs.getInfo(string.format("%s/%s", path, file))
+            local platform = file_info and file_info.type == "file" and reassigned_platform(source.folder, folder_sys, file)
+            if platform and platform ~= "unmapped" then
+                local label = source.folder == ROOT_FOLDER and "ROMS" or source.folder
+                local key = string.format("%s (%s)", label, muos.platforms[platform] or platform)
+                if not inserted[key] then
+                    self:insert("platforms", key, platform)
+                    self:insert("platformsSelected", key, 1)
+                    self:insert("platformFolders", key, source.folder)
+                    self:insert("platformRoots", key, source.root)
+                    inserted[key] = true
+                end
+            end
+        end
+    end
+
     -- Ensure selected flags are populated for any new platforms
     self:fill_selected_platforms()
 end
@@ -722,16 +797,29 @@ function user_config:get_platform_path(platform_relative)
     if not platform_relative or platform_relative == "" then
         return nil
     end
-    local stored_root = self:read("platformRoots", platform_relative)
-    if stored_root and stored_root ~= "" then
-        return string.format("%s/%s", stored_root, platform_relative)
+    local folder = self:read("platformFolders", platform_relative) or platform_relative
+    local root = self:read("platformRoots", platform_relative)
+    if not root or root == "" then
+        -- Fallback: old single-SD behaviour
+        root = self:get_paths()
+        if not root or root == "" then
+            return nil
+        end
     end
-    -- Fallback: old single-SD behaviour
-    local rom_path, _ = self:get_paths()
-    if not rom_path or rom_path == "" then
-        return nil
+    if folder == ROOT_FOLDER then
+        return root
     end
-    return string.format("%s/%s", rom_path, platform_relative)
+    return string.format("%s/%s", root, folder)
+end
+
+-- Whether a file in a platform entry's folder belongs to that entry, given per-ROM assignments
+function user_config:rom_in_platform(platform_relative, file)
+    local folder = self:read("platformFolders", platform_relative)
+    local platform = reassigned_platform(folder or platform_relative, folder_system(folder or platform_relative), file)
+    if folder then
+        return platform == self:read("platforms", platform_relative)
+    end
+    return platform == nil
 end
 function user_config:fill_selected_platforms()
     for platform in utils.orderedPairs(self:get().platforms or {}) do

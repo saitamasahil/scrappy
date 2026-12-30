@@ -60,6 +60,15 @@ CELL_FOCUS_IMAGE_RECOLOUR_ALPHA = 0
 
 > **Note:** This safely overrides cell recoloring options specifically for the content explorer screen without affecting the rest of your system theme.
 
+## How Platforms Are Detected
+**Settings → Rescan folders** builds the platform list from the core assignments muOS keeps in `/opt/muos/share/info/content`:
+
+- **Folders**: every ROM folder becomes an entry, mapped through the system in its `core.cfg`. Folders without one fall back to matching the folder name.
+- **Individual ROMs**: muOS can also assign a core to a single ROM, and that assignment overrides the folder's. Loose ROMs directly in `ROMS` only have these. ROMs assigned apart from their folder are grouped into one entry per folder and system, such as `ROMS (Nintendo SNES - SFC)`, and the folder's own entry leaves them out.
+- **Media Player folders**: folders assigned to the muOS Media Player hold music or video, so they are skipped along with their subfolders.
+
+Assign a core in muOS to any ROM that should be scraped but does not appear, then rescan.
+
 ## Resources
 
 - **muOS Artwork Documentation** - Official guide on muOS artwork catalogue paths and structure [muOS Docs](https://muos.dev/installation/artwork)
